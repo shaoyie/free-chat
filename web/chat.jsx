@@ -85,6 +85,7 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
     [d, details] = useState(),
     [draft, write] = useState(saved?.text || ''),
     [replyTo, reply] = useState(saved?.replyTo >= r.firstSeq ? saved.replyTo : undefined),
+    [selected, select] = useState(null),
     [img, attach] = useState(),
     [picker, toggle] = useState(false),
     [big, zoom] = useState(),
@@ -245,6 +246,15 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
     edit(draft, seq)
     closePicker()
   }
+  function selectMessage(event) {
+    const target = event.target
+    const seq = target.closest('[data-message]')?.dataset.message
+    if (!seq || target.closest('button') || window.getSelection()?.type === 'Range') {
+      select(null)
+      return
+    }
+    select((current) => (current === seq ? null : seq))
+  }
   function closePicker() {
     toggle(false)
     input.current.focus({ preventScroll: true })
@@ -339,6 +349,7 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
   return (
     <main
       className="chat"
+      onClickCapture={selectMessage}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault()
@@ -389,12 +400,13 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
                 <div className="date">{dt(m.sent)}</div>
               )}
               <div
+                data-selected={selected === String(m.seq) || undefined}
                 className={
                   'line ' + (mine ? 'mine ' : '') + (focus?.seq === m.seq ? 'focused' : '')
                 }
               >
                 {!mine && <Avatar name={m.display} />}
-                <div>
+                <div data-message={m.seq}>
                   {!mine && r.kind !== 'direct' && <small>{m.display}</small>}
                   <div className={'bubble ' + (m.kind === 'sticker' ? 'sticker' : '')}>
                     {m.replyTo && <Quote original={original(m.replyTo)} locate={locate} />}

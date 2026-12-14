@@ -123,6 +123,20 @@ async function checkComposer(p, mobile) {
     await wait(p, 'textarea:not([readonly])')
   }
 }
+async function checkMobileArrows(p, selected) {
+  const arrows = p.locator('.line .reply')
+  const shown = await arrows.evaluateAll((buttons) =>
+    buttons.filter((button) => {
+      const style = getComputedStyle(button)
+      if ((style.opacity === '0') !== (style.pointerEvents === 'none'))
+        throw Error('Hidden reply arrows must not intercept taps')
+      return style.opacity !== '0'
+    }).length,
+  )
+  assert.equal(shown, selected ? 1 : 0)
+  if (selected)
+    assert.equal(await selected.locator('.reply').evaluate((el) => getComputedStyle(el).opacity), '1')
+}
 async function checkOlderReply(p, name) {
   // Seed a full page between the quoted original and its reply, then reopen the room.
   await p.evaluate(async (name) => {
@@ -219,16 +233,35 @@ try {
   await wait(b, '.sticker img')
   await b.locator('.bubble:has(.photo) .quote').filter({ hasText: text }).waitFor()
   await b.locator('.sticker .quote').filter({ hasText: '[Photo] 蓝天' }).waitFor()
+  await checkMobileArrows(b)
+  const photoLine = b.locator('.line:has(.photo)').first()
+  await photoLine.locator('time').tap()
+  await checkMobileArrows(b, photoLine)
   await b.locator('.photo').first().click()
   await wait(b, '.lightbox img')
   await b.locator('.lightbox').click()
+  await checkMobileArrows(b)
   if (process.env.MOTION) await receiveMotion(b)
   await checkComposer(b, true)
   await visible(a, 'Soft keyboard')
-  await b.locator('.line:has(.sticker) .reply').first().tap()
+  const own = b.locator('.line').filter({ hasText: 'Soft keyboard' })
+  const sticker = b.locator('.line:has(.sticker)').first()
+  await own.locator('.bubble').tap()
+  await checkMobileArrows(b, own)
+  await own.locator('.bubble').tap()
+  await checkMobileArrows(b)
+  await own.locator('.bubble').tap()
+  await b.locator('.messages').tap({ position: { x: 3, y: 15 } })
+  await checkMobileArrows(b)
+  await own.locator('.bubble').tap()
+  await sticker.locator('.sticker img').tap()
+  await checkMobileArrows(b, sticker)
+  await sticker.locator('.reply').tap()
   await b.locator('.replying').filter({ hasText: '[Sticker]' }).waitFor()
+  await checkMobileArrows(b)
   await button(b, 'Cancel reply')
-  await b.locator('.line:has(.sticker) .reply').first().tap()
+  await sticker.locator('.sticker img').tap()
+  await sticker.locator('.reply').tap()
   await b.locator('textarea').fill('Received!')
   await button(b, 'Send')
   await a.locator('.bubble').filter({ hasText: 'Received!' }).locator('.quote').click()
@@ -265,6 +298,7 @@ try {
   await button(a, '发送')
   await button(b, 'Close')
   await visible(b, 'group text')
+  await b.getByText('Before invitation', { exact: true }).tap()
   await b.locator('.line').filter({ hasText: 'Before invitation' }).locator('.reply').tap()
   await b.locator('textarea').fill('After invitation')
   await button(b, 'Send')

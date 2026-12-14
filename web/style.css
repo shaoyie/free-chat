@@ -597,9 +597,18 @@ footer .avatar,
 .mine .reply {
   order: -1;
 }
-@media (hover: hover) and (pointer: fine) {
+@media (min-width: 761px) and (hover: hover) and (pointer: fine) {
   .line:not(:hover):not(:focus-within) .reply {
     opacity: 0;
+  }
+}
+@media (max-width: 760px), (hover: none), (pointer: coarse) {
+  .line:not([data-selected]) .reply:not(:focus-visible) {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .line .reply {
+    transition: background 0.15s;
   }
 }
 .reply:hover {
