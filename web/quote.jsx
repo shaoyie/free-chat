@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { api, decode } from './client'
+import { QuoteThumbnail } from './media'
 import { useChat } from './ui'
 
 // Never copy the original text into a reply. Resolve only the reader's visible history.
@@ -42,14 +43,7 @@ export function Quote({ original, locate }) {
       </span>
     )
   const { value, display, kind, seq } = original
-  const label =
-    kind === 'image'
-      ? value.gif
-        ? '[GIF] '
-        : t('[图片] ', '[Photo] ')
-      : kind === 'sticker'
-        ? t('[贴纸] ', '[Sticker] ')
-        : ''
+  const summary = kind === 'sticker' ? '' : value.text.replace(/\s+/g, ' ').slice(0, 160)
   return (
     <button
       type="button"
@@ -57,10 +51,10 @@ export function Quote({ original, locate }) {
       title={t('查看原消息', 'View original')}
       onClick={() => locate(seq)}
     >
-      <strong>{display}</strong>
-      <span>
-        {label}
-        {value.text.replace(/\s+/g, ' ').slice(0, 160)}
+      {kind !== 'text' && <QuoteThumbnail key={original.id} m={original} />}
+      <span className="quote-copy">
+        <strong>{display}</strong>
+        {summary && <span>{summary}</span>}
       </span>
     </button>
   )

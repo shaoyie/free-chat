@@ -615,10 +615,9 @@ footer .avatar,
   background: white;
 }
 .quote {
-  display: grid;
-  justify-content: stretch;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1px;
+  display: flex;
+  justify-content: flex-start;
+  gap: 9px;
   padding: 6px 10px;
   margin-bottom: 6px;
   max-width: 100%;
@@ -634,7 +633,30 @@ footer .avatar,
 .quote strong {
   color: var(--accent);
 }
-.quote span {
+.quote-thumb {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #ffffff40;
+}
+.quote-thumb img {
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+}
+.quote-thumb img.contain {
+  object-fit: contain;
+}
+.quote-copy {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.quote-copy span {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -667,12 +689,12 @@ button.quote:hover {
   padding: 0;
   box-shadow: none;
 }
-.sticker img {
+.sticker > img {
   width: 122px;
   max-width: 100%;
   display: block;
 }
-.mine .sticker img {
+.mine .sticker > img {
   margin-left: auto;
 }
 .photo {

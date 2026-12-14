@@ -137,6 +137,15 @@ async function checkMobileArrows(p, selected) {
   if (selected)
     assert.equal(await selected.locator('.reply').evaluate((el) => getComputedStyle(el).opacity), '1')
 }
+async function checkThumbnail(quote) {
+  await quote.scrollIntoViewIfNeeded()
+  const image = quote.locator('.quote-thumb img')
+  await image.evaluate((el) => el.decode())
+  const { width, height } = await image.boundingBox()
+  assert(width > 0 && width <= 48 && height === width)
+  assert.doesNotMatch(await quote.textContent(), /\[(图片|贴纸|Sticker|Photo|GIF)\]/)
+  return image.getAttribute('src')
+}
 async function checkOlderReply(p, name) {
   // Seed a full page between the quoted original and its reply, then reopen the room.
   await p.evaluate(async (name) => {
@@ -150,9 +159,12 @@ async function checkOlderReply(p, name) {
       return res.json()
     }
     const { id: room, epoch } = (await post('rooms', {})).rooms.find((r) => r.name === name)
+    const originals = (await post('history', { room })).list
     const send = (body) => post('send', { room, epoch, mid: crypto.randomUUID(), kind: 'text', body })
     for (let i = 0; i < 5; i++)
       await Promise.all(Array.from({ length: 10 }, (_, j) => send({ text: 'page ' + (10 * i + j) })))
+    for (const m of originals.filter((m) => m.kind !== 'text'))
+      await send({ text: 'Earlier ' + m.kind, replyTo: m.seq })
     const { seq } = await send({ text: 'Across pages', replyTo: 1 })
     await post('read', { room, seq })
   }, name)
@@ -161,6 +173,11 @@ async function checkOlderReply(p, name) {
   const quote = p.locator('.bubble .quote').filter({ hasText: 'Public hello' })
   await quote.waitFor()
   assert.equal(await p.locator('.line').count(), 50)
+  if (process.env.MOTION) {
+    const media = (kind) => p.locator('.bubble').filter({ hasText: 'Earlier ' + kind }).locator('.quote')
+    assert.match(await checkThumbnail(media('image')), /^data:image\/webp/)
+    assert.match(await checkThumbnail(media('sticker')), /\?still=1$/)
+  }
   await quote.click()
   await p.locator('.focused').filter({ hasText: 'Public hello' }).waitFor()
   await button(p, 'Newer messages')
@@ -200,9 +217,12 @@ try {
   await button(a, '发送')
   await wait(a, '.photo img')
   await a.locator('.line:has(.photo) .reply').click()
+  const preview = a.locator('.replying .quote')
+  assert.equal(await checkThumbnail(preview), await a.locator('.photo img').getAttribute('src'))
+  assert.match(await preview.textContent(), /蓝天/)
   await button(a, '贴纸')
   await a.locator('.grid img').first().click()
-  await wait(a, '.sticker img')
+  await wait(a, '.sticker > img')
   if (process.env.SHOTS) {
     await a.screenshot({ path: '/tmp/fc-chat.png' })
   }
@@ -230,9 +250,10 @@ try {
       .first()
       .evaluate((img) => img.decode())
   await wait(b, '.photo img')
-  await wait(b, '.sticker img')
+  await wait(b, '.sticker > img')
   await b.locator('.bubble:has(.photo) .quote').filter({ hasText: text }).waitFor()
-  await b.locator('.sticker .quote').filter({ hasText: '[Photo] 蓝天' }).waitFor()
+  const quotedPhoto = b.locator('.sticker .quote').filter({ hasText: '蓝天' })
+  assert.equal(await checkThumbnail(quotedPhoto), await b.locator('.photo img').first().getAttribute('src'))
   await checkMobileArrows(b)
   const photoLine = b.locator('.line:has(.photo)').first()
   await photoLine.locator('time').tap()
@@ -254,17 +275,21 @@ try {
   await b.locator('.messages').tap({ position: { x: 3, y: 15 } })
   await checkMobileArrows(b)
   await own.locator('.bubble').tap()
-  await sticker.locator('.sticker img').tap()
+  const stickerImage = sticker.locator('.sticker > img')
+  await stickerImage.tap()
   await checkMobileArrows(b, sticker)
   await sticker.locator('.reply').tap()
-  await b.locator('.replying').filter({ hasText: '[Sticker]' }).waitFor()
+  const stickerSrc = await stickerImage.getAttribute('src')
+  assert.equal(await checkThumbnail(b.locator('.replying .quote')), stickerSrc)
   await checkMobileArrows(b)
   await button(b, 'Cancel reply')
-  await sticker.locator('.sticker img').tap()
+  await stickerImage.tap()
   await sticker.locator('.reply').tap()
   await b.locator('textarea').fill('Received!')
   await button(b, 'Send')
-  await a.locator('.bubble').filter({ hasText: 'Received!' }).locator('.quote').click()
+  const quotedSticker = a.locator('.bubble').filter({ hasText: 'Received!' }).locator('.quote')
+  assert.equal(await checkThumbnail(quotedSticker), stickerSrc)
+  await quotedSticker.locator('img').click()
   await wait(a, '.focused .sticker')
   await layout(b)
   if (process.env.SHOTS) {
