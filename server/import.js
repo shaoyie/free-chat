@@ -77,6 +77,7 @@ export async function importPack(url, get = download) {
     )
       throw Error('Invalid image')
     const data = await image.webp().toBuffer()
+    s.animated = meta.pages > 1
     s.hash = sha(data)
     delete s.url
     files.push([s.hash, data])

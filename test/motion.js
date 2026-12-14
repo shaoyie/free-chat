@@ -1,0 +1,83 @@
+import sharp from 'sharp'
+import assert from 'node:assert/strict'
+
+// Two solid red/blue frames let the test distinguish real playback from a URL change.
+export async function gifFixture() {
+  const raw = { width: 32, height: 64, pageHeight: 32, channels: 3 }
+  const frames = [Buffer.from([230, 30, 40]), Buffer.from([30, 90, 240])]
+  const data = Buffer.concat(frames.map((pixel) => Buffer.alloc(32 * 32 * 3, pixel)))
+  return sharp(data, { raw })
+    .gif({ delay: [200, 200], loop: 0 })
+    .toBuffer()
+}
+
+export async function installMotionPack(importPack) {
+  const name = { en: 'Motion', 'zh-CN': '动态测试' }
+  const pack = { id: 'motion', name, version: 1, stickers: [{ id: 'flip', name, url: 'flip.gif' }] }
+  const result = await importPack('https://stickers.example.org/pack.json', async (url) =>
+    url.endsWith('.gif') ? gifFixture() : Buffer.from(JSON.stringify(pack)),
+  )
+  assert.equal(result.stickers[0].animated, true)
+}
+
+async function checkFrames(image, playing) {
+  await image.evaluate((el) => el.decode())
+  const colors = new Set()
+  for (let i = 0; i < 10; i++) {
+    const png = await image.screenshot()
+    const { data, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+    const pos = (Math.floor(info.height / 2) * info.width + Math.floor(info.width / 2)) * info.channels
+    if (data[pos] - data[pos + 2] > 100) colors.add('red')
+    if (data[pos + 2] - data[pos] > 100) colors.add('blue')
+    if (playing && colors.size === 2) return
+    await image.page().waitForTimeout(65)
+  }
+  assert.deepEqual([...colors].sort(), playing ? ['blue', 'red'] : ['red'])
+}
+
+export async function sendMotion(page) {
+  const file = { name: 'two-frames.gif', mimeType: 'image/gif', buffer: await gifFixture() }
+  await page.locator('input[type=file]').first().setInputFiles(file)
+  const preview = page.locator('.attachment img')
+  await preview.hover()
+  await checkFrames(preview, true)
+  await page.locator('.compose .send').click()
+  const gif = page.locator('.photo img[alt=GIF]').last()
+  await gif.waitFor()
+  await checkFrames(gif, false)
+  await gif.hover()
+  await checkFrames(gif, true)
+  await page.mouse.move(5, 5)
+  await checkFrames(gif, false)
+  await page.locator('.photo:has(img[alt=GIF])').last().focus()
+  await checkFrames(gif, true)
+  await page.locator('textarea').focus()
+  await checkFrames(gif, false)
+  await page.getByRole('button', { name: /^(贴纸|Stickers)$/ }).click()
+  await page
+    .locator('.picker .scroll button')
+    .filter({ hasText: /^(动态测试|Motion)$/ })
+    .click()
+  const sticker = page.locator('.grid img')
+  await checkFrames(sticker, false)
+  await sticker.hover()
+  await checkFrames(sticker, true)
+  await sticker.click()
+  const sent = page.locator('.sticker img[alt*="Motion"]').last()
+  await sent.hover()
+  await checkFrames(sent, true)
+  await page.mouse.move(5, 5)
+  await checkFrames(sent, false)
+}
+
+export async function receiveMotion(page) {
+  const gif = page.locator('.photo img[alt=GIF]')
+  await gif.tap()
+  await checkFrames(page.locator('.lightbox img'), true)
+  await page.locator('.lightbox').tap()
+  const sticker = page.locator('.sticker img[alt*="Motion"]')
+  await sticker.tap()
+  await checkFrames(sticker, true)
+  await page.locator('textarea').tap()
+  await checkFrames(sticker, false)
+}

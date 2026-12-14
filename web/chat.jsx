@@ -14,42 +14,8 @@ import {
   Camera,
 } from 'lucide-react'
 import { useChat, Avatar, Icon, kindName } from './ui'
-import { api, keysFor, builtin, stickerUrl, upload, message, preview, loadImage, decode } from './client'
-function Photo({ m, zoom }) {
-  const [src, set] = useState(''),
-    { run, t } = useChat(),
-    button = useRef()
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      (items) => {
-        if (items.some((x) => x.isIntersecting)) {
-          observer.disconnect()
-          loadImage(m, false)
-            .then(set)
-            .catch(() => set('error'))
-        }
-      },
-      { rootMargin: '200px' },
-    )
-    observer.observe(button.current)
-    return () => observer.disconnect()
-  }, [m.id])
-  return (
-    <button
-      className="photo"
-      ref={button}
-      onClick={() => run(async () => zoom(await loadImage(m, true)))}
-    >
-      {src && src !== 'error' ? (
-        <img src={src} alt={t('图片', 'Photo')} />
-      ) : src ? (
-        t('无法加载', 'Unavailable')
-      ) : (
-        '…'
-      )}
-    </button>
-  )
-}
+import { api, keysFor, builtin, upload, message, preview, decode } from './client'
+import { Photo, StickerImage, AttachmentPreview } from './media'
 function Stickers({ pick }) {
   const { lang, t, user, run } = useChat(),
     [packs, list] = useState([builtin]),
@@ -90,19 +56,19 @@ function Stickers({ pick }) {
       </div>
       <div className="grid">
         {items?.map((s, i) => (
-          <button
-            key={i}
-            title={s.name[loc]}
-            onClick={() => {
+          <StickerImage
+            key={s.hash + i}
+            hash={s.hash}
+            animated={s.animated}
+            alt={s.name[loc]}
+            pick={() => {
               localStorage.setItem(
                 storage,
                 JSON.stringify([s.hash, ...recent.filter((h) => h !== s.hash)].slice(0, 24)),
               )
               pick(s)
             }}
-          >
-            <img alt={s.name[loc]} src={stickerUrl(s.hash)} />
-          </button>
+          />
         ))}
       </div>
     </div>
@@ -341,7 +307,11 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
                     {m.broken ? (
                       t('消息无法解密', 'Cannot decrypt')
                     ) : m.kind === 'sticker' ? (
-                      <img alt={m.value.text} src={stickerUrl(m.value.sticker)} />
+                      <StickerImage
+                        alt={m.value.text}
+                        hash={m.value.sticker}
+                        animated={m.value.animated}
+                      />
                     ) : (
                       <>
                         {m.kind === 'image' && <Photo m={m} zoom={zoom} />}
@@ -380,7 +350,7 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
         {picker && <Stickers pick={(s) => send(s)} />}
         {img && (
           <div className="row attachment">
-            <img src={img.thumb} alt="" />
+            <AttachmentPreview image={img} />
             <Icon label={t('移除', 'Remove')} disabled={busy || !!pending} onClick={() => attach(null)}>
               <X />
             </Icon>

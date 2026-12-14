@@ -1,7 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { identity, unlock, protect, unwrap, distribute } from '../web/keys.js'
-import { seal, open } from '../shared.js'
+import { bytes, seal, open, sealBytes, openBytes } from '../shared.js'
+
+test('binary attachments round-trip without text conversion and bind their purpose', async () => {
+  const key = bytes(32)
+  const payload = bytes(4096)
+  const box = await sealBytes(key, payload, 'message/gif')
+  assert.deepEqual(new Uint8Array(await openBytes(key, box, 'message/gif')), payload)
+  await assert.rejects(openBytes(key, box, 'message/thumb'))
+  await assert.rejects(openBytes(bytes(32), box, 'message/gif'))
+})
 test('offline recipient recovers the same key, survives vault rotation, rejects substitution and tampering', async () => {
   const a = { ...(await identity('alice-phrase')), id: 'alice' },
     b = { ...(await identity('bob-phrase')), id: 'bob' }

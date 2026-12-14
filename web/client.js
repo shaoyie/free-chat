@@ -1,4 +1,4 @@
-import { aad, open, seal, un64, b64, bytes } from '../shared.js'
+import { aad, open, openBytes, seal, sealBytes, un64, b64, bytes } from '../shared.js'
 import { unwrap } from './keys.js'
 import cats from '../examples/cats/pack.json'
 const local = import.meta.glob('../examples/cats/*.webp', { eager: true, import: 'default' })
@@ -7,8 +7,10 @@ export const builtin = {
   id: 'builtin',
   stickers: cats.stickers.map((s) => ({ ...s, hash: s.id })),
 }
-export function stickerUrl(id) {
-  return /^[a-f0-9]{64}$/.test(id) ? '/api/sticker/' + id : local['../examples/cats/' + id + '.webp']
+export function stickerUrl(id, still = false) {
+  return /^[a-f0-9]{64}$/.test(id)
+    ? '/api/sticker/' + id + (still ? '?still=1' : '')
+    : local['../examples/cats/' + id + '.webp']
 }
 export async function api(name, body = {}, signal) {
   const response = await fetch('/api/' + name, {
@@ -80,6 +82,10 @@ export async function preview(file) {
       canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height)
       return canvas.toDataURL('image/webp', 0.86)
     }
+    // Keep all GIF frames. Encrypt the binary directly so a 10 MiB GIF fits the upload limit.
+    if (/^47494638(37|39)61/.test(head)) {
+      return { gif: true, full: await file.arrayBuffer(), thumb: scale(420) }
+    }
     const data = { full: scale(2560), thumb: scale(420) }
     if (data.full.length > 11000000) throw Error('imageError')
     return data
@@ -98,6 +104,7 @@ export async function message(user, r, key, text, image, sticker) {
   const value = { text }
   if (sticker) {
     value.sticker = sticker.hash
+    value.animated = sticker.animated
     value.text = sticker.name['zh-CN'] + ' ' + sticker.name.en
   }
   if (image) {
@@ -105,8 +112,11 @@ export async function message(user, r, key, text, image, sticker) {
       t = bytes(32)
     value.fileKey = b64(k)
     value.thumbKey = b64(t)
+    if (image.gif) value.gif = true
     m.media = {
-      full: await seal(k, image.full, aad(m) + '/full'),
+      full: image.gif
+        ? await sealBytes(k, image.full, aad(m) + '/gif')
+        : await seal(k, image.full, aad(m) + '/full'),
       thumb: await seal(t, image.thumb, aad(m) + '/thumb'),
     }
   }
@@ -115,6 +125,11 @@ export async function message(user, r, key, text, image, sticker) {
 }
 export async function loadImage(m, full) {
   const { data } = await api('attachment', { id: m.id, full })
+  if (full && m.value.gif) {
+    const raw = await openBytes(un64(m.value.fileKey), data, aad(m) + '/gif')
+    if (!/^GIF8[79]a$/.test(new TextDecoder().decode(raw.slice(0, 6)))) throw Error('imageError')
+    return 'data:image/gif;base64,' + b64(raw)
+  }
   const result = await open(
     un64(full ? m.value.fileKey : m.value.thumbKey),
     data,

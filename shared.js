@@ -10,13 +10,16 @@ export function b64(data) {
 export const un64 = (s) => (Uint8Array.fromBase64 ? Uint8Array.fromBase64(s) : decode64(s))
 export const digest = async (data) => b64(await crypto.subtle.digest('SHA-256', data))
 export const aad = (m) => JSON.stringify(['fc1', m.room, m.sender, m.mid, m.epoch, m.kind])
-export async function seal(key, value, context) {
+export function seal(key, value, context) {
+  return sealBytes(key, encode(JSON.stringify(value)), context)
+}
+export async function sealBytes(key, value, context) {
   const iv = bytes(12)
   const k = await crypto.subtle.importKey('raw', key, 'AES-GCM', false, ['encrypt'])
   const raw = await crypto.subtle.encrypt(
     { name: 'AES-GCM', iv, additionalData: encode(context) },
     k,
-    encode(JSON.stringify(value)),
+    value,
   )
   const out = new Uint8Array(12 + raw.byteLength)
   out.set(iv)
@@ -24,14 +27,17 @@ export async function seal(key, value, context) {
   return b64(out)
 }
 export async function open(key, box, context) {
+  const data = await openBytes(key, box, context)
+  return JSON.parse(new TextDecoder().decode(data))
+}
+export async function openBytes(key, box, context) {
   const raw = un64(box)
   const k = await crypto.subtle.importKey('raw', key, 'AES-GCM', false, ['decrypt'])
-  const data = await crypto.subtle.decrypt(
+  return crypto.subtle.decrypt(
     { name: 'AES-GCM', iv: raw.subarray(0, 12), additionalData: encode(context) },
     k,
     raw.subarray(12),
   )
-  return JSON.parse(new TextDecoder().decode(data))
 }
 function decode64(s) {
   const raw = atob(s),

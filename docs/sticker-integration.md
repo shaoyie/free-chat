@@ -2,6 +2,18 @@
 
 任何可提供静态 HTTPS 文件的主机都可以托管一个贴纸包。Free Chat 在管理员执行导入时获取清单和素材，浏览器展示分包、搜索和最近使用，不加载外站脚本。这里使用 Free Chat 的 JSON 清单，Element 的 Widget HTML 地址、Matrix 的 mxc 地址不能直接使用。
 
+## 快速试用
+
+在运行 Free Chat 的服务器上进入项目目录。下面的命令只为本次导入授权 GitHub 静态文件域名，无需改动 `.env` 或重启容器。它会把仓库示例写入当前数据库，包 ID 为 `cats`。如果已有同名第三方包，导入会覆盖该包的目录。
+
+```sh
+docker compose exec -T -e STICKER_ORIGINS=https://raw.githubusercontent.com app \
+  node server/import.js \
+  https://raw.githubusercontent.com/shaoyie/free-chat/1b016605e33dc297d14792e6f9121270ba33cf9d/examples/cats/pack.json
+```
+
+成功会输出 `cats 8`。重新打开贴纸面板即可看到第二个“小猫日常”，素材与内置包相同。接入自己的服务时，替换允许来源和清单地址。若图片使用独立的 CDN 域名，也将其加入允许来源。导入对所有账户生效，不会定时同步上游变更。
+
 ## 1. 托管文件
 
 复制 [examples/cats](../examples/cats) 目录中的全部文件到允许你分发和缓存素材的静态站点，例如 `https://stickers.example.org/cats/`。确保 `pack.json` 和图片允许无 Cookie 的 GET，请直接提供最终地址。静态站点为 JSON、WebP 等返回相应的 Content-Type，不需要浏览器 CORS。以下是最小清单。
@@ -27,7 +39,7 @@
 
 ## 2. 授权来源并导入
 
-在项目根目录的 `.env` 设置精确来源，来源由协议、主机和可选端口构成，不含路径。多个来源以英文逗号分隔。只授权可信站点。
+如需长期授权，在项目根目录的 `.env` 设置精确来源，来源由协议、主机和可选端口构成，不含路径或末尾斜杠。多个来源以英文逗号分隔。只授权可信站点。仅设置 `STICKER_ORIGINS` 不会自动导入贴纸，仍需对每个清单执行一次导入命令。
 
 ```dotenv
 STICKER_ORIGINS=https://stickers.example.org,https://cdn.example.org

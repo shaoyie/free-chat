@@ -7,6 +7,7 @@ import { resolve } from 'node:path'
 import { argon2, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
 import { z } from 'zod'
+import sharp from 'sharp'
 import { init, sql, sha } from './db.js'
 import { create, detail, manage, listing, bin, check } from './rooms.js'
 import { send, history, read, search, attachment } from './messages.js'
@@ -37,18 +38,16 @@ app.setErrorHandler((e, req, res) => {
   if (e.code === 'ER_DUP_ENTRY') return res.code(409).send({ error: 'taken' })
   const status = e.statusCode || 500
   if (status >= 500) console.error('Request failed', req.routeOptions.url, e.code || e.name)
-  res
-    .code(status)
-    .send({
-      error:
-        status === 429
-          ? 'limit'
-          : status >= 500
-            ? 'server'
-            : /^[a-zA-Z]+$/.test(e.message)
-              ? e.message
-              : 'invalid',
-    })
+  res.code(status).send({
+    error:
+      status === 429
+        ? 'limit'
+        : status >= 500
+          ? 'server'
+          : /^[a-zA-Z]+$/.test(e.message)
+            ? e.message
+            : 'invalid',
+  })
 })
 const io = new Server(app.server, {
   allowRequest: (req, cb) => cb(null, req.headers.origin === origin),
@@ -230,6 +229,15 @@ app.get('/api/sticker/:hash', async (req, res) => {
       .parse(req.params.hash),
   ])
   check(s, 'missing', 404)
+  if (req.query.still === '1') {
+    // Old sticker packs have no animation metadata. Decode only frame zero.
+    const image = sharp(s.data, { pages: 1, limitInputPixels: 16000000 })
+    if ((await image.metadata()).pages > 1) {
+      return res
+        .type('image/webp')
+        .send(await image.resize({ width: 256, withoutEnlargement: true }).webp().toBuffer())
+    }
+  }
   res.type('image/webp').send(s.data)
 })
 app.get('/health', async () => {

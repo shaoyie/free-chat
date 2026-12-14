@@ -3,6 +3,7 @@ import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { once } from 'node:events'
 import assert from 'node:assert/strict'
+import { installMotionPack } from './motion.js'
 import { pool, sql, sha } from '../server/db.js'
 process.env.STICKER_ORIGINS = 'https://stickers.example.org,https://127.0.0.1'
 const { validUrl, download, importPack } = await import('../server/import.js')
@@ -26,6 +27,7 @@ try {
     const [x] = await sql('SELECT data FROM stickers WHERE hash=?', [s.hash])
     assert.equal(sha(x.data), s.hash)
   }
+  await installMotionPack(importPack)
   console.log('OK offline cache, pack import, relative paths, rejected hosts')
 } finally {
   fixture.close()

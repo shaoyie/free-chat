@@ -59,7 +59,7 @@ export function Form({ submit, children, label, disabled }) {
         const data = Object.fromEntries(new FormData(e.currentTarget))
         set(true)
         try {
-          await submit(data)
+          await submit(data, e.currentTarget)
         } catch (err) {
           fail(err)
         } finally {

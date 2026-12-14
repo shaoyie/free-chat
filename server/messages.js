@@ -11,6 +11,8 @@ const media = z.object({
 const content = z.object({
   text: z.string().max(8000),
   sticker: z.string().max(100).optional(),
+  animated: z.boolean().optional(),
+  gif: z.boolean().optional(),
   fileKey: bin(32).optional(),
   thumbKey: bin(32).optional(),
 })

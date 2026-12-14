@@ -31,12 +31,42 @@ import { NewRoom, Manage, SearchRooms } from './rooms'
 import Chat from './chat'
 import './style.css'
 
+function PasswordPair({ name, title, confirmTitle, error, clear }) {
+  const confirmName = name + 'Confirm'
+  return (
+    <div className="password-pair" onInput={error ? clear : undefined}>
+      <Password name={name} title={title} autoComplete="new-password" />
+      <Password
+        name={confirmName}
+        title={confirmTitle}
+        autoComplete="new-password"
+        aria-invalid={!!error}
+        aria-describedby={error ? confirmName + '-error' : undefined}
+      />
+      {error && (
+        <small id={confirmName + '-error'} role="alert">
+          {error}
+        </small>
+      )}
+    </div>
+  )
+}
+
 function Account() {
   const { t, lang, init, saveKey } = useChat()
   const [register, set] = useState(false)
-  async function submit({ username, display, password, phrase }) {
+  const [mismatch, setMismatch] = useState(null)
+  async function submit(data, form) {
+    const { username, display, password, phrase } = data
     let keys
     if (register) {
+      for (const name of ['password', 'phrase']) {
+        if (data[name] !== data[name + 'Confirm']) {
+          setMismatch(name)
+          form.elements.namedItem(name + 'Confirm').focus()
+          return
+        }
+      }
       if (phrase === password) throw Error('different')
       keys = await identity(phrase)
     }
@@ -80,7 +110,7 @@ function Account() {
             )}
           </p>
         </div>
-        <section className="card">
+        <section className={register ? 'card registration' : 'card'}>
           <h2>{register ? t('创建账户', 'Create account') : t('欢迎回来', 'Welcome back')}</h2>
           <p>
             {register
@@ -97,17 +127,40 @@ function Account() {
             >
               <Username />
               {register && <Field title={t('显示名称', 'Display name')} name="display" maxLength={60} />}
-              <Password autoComplete={register ? 'new-password' : 'current-password'} />
-              {register && (
-                <Password
-                  name="phrase"
-                  title={t('密保密码', 'Private passphrase')}
-                  autoComplete="new-password"
-                />
+              {register ? (
+                <>
+                  <PasswordPair
+                    name="password"
+                    title={t('登录密码', 'Login password')}
+                    confirmTitle={t('确认登录密码', 'Confirm login password')}
+                    error={
+                      mismatch === 'password' &&
+                      t('两次输入的登录密码不一致', 'Login passwords do not match')
+                    }
+                    clear={() => setMismatch(null)}
+                  />
+                  <PasswordPair
+                    name="phrase"
+                    title={t('密保密码', 'Private passphrase')}
+                    confirmTitle={t('确认密保密码', 'Confirm passphrase')}
+                    error={
+                      mismatch === 'phrase' && t('两次输入的密保密码不一致', 'Passphrases do not match')
+                    }
+                    clear={() => setMismatch(null)}
+                  />
+                </>
+              ) : (
+                <Password autoComplete="current-password" />
               )}
             </Form>
           )}
-          <button className="link" onClick={() => set(!register)}>
+          <button
+            className="link"
+            onClick={() => {
+              setMismatch(null)
+              set(!register)
+            }}
+          >
             {register
               ? t('已有账户？登录', 'Already registered? Sign in')
               : t('还没有账户？注册', 'New here? Create account')}

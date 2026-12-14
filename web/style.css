@@ -302,6 +302,30 @@ nav button.subtle {
 .card form {
   gap: 22px;
 }
+.registration form,
+.password-pair {
+  gap: 14px;
+}
+.password-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.password-pair [aria-invalid='true'] {
+  border-color: #b02d48;
+}
+.password-pair [role='alert'] {
+  grid-column: 1 / -1;
+  margin-top: -8px;
+  color: #b02d48;
+}
+@media (min-width: 960px) {
+  .card.registration {
+    width: 500px;
+  }
+  .password-pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .shell {
   display: flex;
   height: 100dvh;
@@ -563,8 +587,13 @@ footer .avatar,
 }
 .sticker img {
   width: 122px;
+  display: block;
+}
+.sticker button {
+  padding: 0;
 }
 .photo {
+  position: relative;
   width: 260px;
   height: 182px;
   background: #ffffff24;
@@ -572,6 +601,17 @@ footer .avatar,
   display: block;
   max-width: 100%;
   overflow: hidden;
+}
+.gif-badge {
+  position: absolute;
+  bottom: 7px;
+  left: 7px;
+  color: white;
+  background: #18172cc4;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 700;
 }
 .photo img {
   display: block;

@@ -1,5 +1,6 @@
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
+import { sendMotion, receiveMotion } from './motion.js'
 const base = process.env.ORIGIN || 'http://localhost:3080'
 const browser = await chromium.launch()
 const tag = Date.now().toString(36),
@@ -30,10 +31,36 @@ async function page(width, locale) {
 }
 async function register(p, id, display) {
   await p.locator('.link').click()
+  const requests = []
+  const track = (req) => {
+    if (req.url().endsWith('/api/register')) requests.push(req.postDataJSON())
+  }
+  p.on('request', track)
   for (const [name, value] of Object.entries({ username: id, display, password: pass, phrase }))
     await fill(p, name, value)
-  await p.locator('form .primary').click()
+  await layout(p)
+  const submit = p.locator('form .primary')
+  await fill(p, 'passwordConfirm', pass + 'x')
+  await fill(p, 'phraseConfirm', phrase + 'x')
+  const zh = (await p.locator('html').getAttribute('lang')) === 'zh-CN'
+  for (const [field, value, error] of [
+    ['passwordConfirm', pass, zh ? '两次输入的登录密码不一致' : 'Login passwords do not match'],
+    ['phraseConfirm', phrase, zh ? '两次输入的密保密码不一致' : 'Passphrases do not match'],
+  ]) {
+    await submit.click()
+    await visible(p, error)
+    assert.equal(await p.evaluate(() => document.activeElement.name), field)
+    assert.equal(requests.length, 0)
+    await fill(p, field, value)
+  }
+  await submit.click()
   await wait(p, 'code')
+  p.off('request', track)
+  assert.equal(requests.length, 1)
+  assert(
+    !('passwordConfirm' in requests[0] || 'phraseConfirm' in requests[0] || 'phrase' in requests[0]),
+  )
+  assert(!JSON.stringify(requests[0]).includes(phrase))
   const recovery = await p.locator('code').innerText()
   await p.locator('.modal .primary').click()
   await wait(p, 'aside')
@@ -76,8 +103,10 @@ try {
     await a.locator('.grid img').nth(2).click()
     await wait(a, '.sticker img[src^="/api/sticker/"]')
   }
+  if (process.env.MOTION) await sendMotion(a)
   await layout(a)
   b = await page(360, 'en-US')
+  assert.equal(await b.locator('input[type=password]').count(), 1)
   await fill(b, 'username', bob)
   await fill(b, 'password', pass)
   await button(b, 'Sign in')
@@ -87,12 +116,16 @@ try {
   await button(b, 'Unlock')
   await visible(b, text)
   if (process.env.IMPORTED)
-    await b.locator('.sticker img[src^="/api/sticker/"]').evaluate((img) => img.decode())
+    await b
+      .locator('.sticker img[src^="/api/sticker/"]')
+      .first()
+      .evaluate((img) => img.decode())
   await wait(b, '.photo img')
   await wait(b, '.sticker img')
   await b.locator('.photo').first().click()
   await wait(b, '.lightbox img')
   await b.locator('.lightbox').click()
+  if (process.env.MOTION) await receiveMotion(b)
   await b.locator('textarea').fill('Received!')
   await button(b, 'Send')
   await visible(a, 'Received!')
@@ -151,6 +184,10 @@ try {
   await b.locator('textarea').fill('Public hello')
   await button(b, 'Send')
   await visible(a, 'Public hello')
+  if (process.env.MOTION) {
+    await sendMotion(a)
+    await receiveMotion(b)
+  }
   await button(a, 'Search messages')
   await fill(a, 'word', 'public')
   await button(a, 'Search')
