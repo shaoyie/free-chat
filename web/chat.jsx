@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useLayoutEffect } from 'react'
+import React, { useState, useEffect, useEffectEvent, useRef, useLayoutEffect } from 'react'
 import {
   ArrowLeft,
   Search,
@@ -6,6 +6,7 @@ import {
   SendHorizontal,
   ImagePlus,
   Sticker,
+  Smile,
   X,
   ChevronDown,
   LockKeyhole,
@@ -16,6 +17,7 @@ import {
 import { useChat, Avatar, Icon, kindName } from './ui'
 import { api, keysFor, builtin, upload, message, preview, decode } from './client'
 import { Photo, StickerImage, AttachmentPreview } from './media'
+import EmojiPicker from './emoji'
 function Stickers({ pick }) {
   const { lang, t, user, run } = useChat(),
     [packs, list] = useState([builtin]),
@@ -87,6 +89,8 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
     [ready, loaded] = useState(false),
     [bottom, atEnd] = useState(true)
   const area = useRef(),
+    composer = useRef(),
+    shiftEnter = useRef(false),
     files = useRef(),
     camera = useRef(),
     input = useRef(),
@@ -192,9 +196,33 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
     write(v)
     drafts.current[room] = v
   }
+  function closePicker() {
+    toggle(false)
+    input.current.focus({ preventScroll: true })
+  }
+  function insertEmoji(emoji) {
+    const field = input.current
+    const { selectionStart, selectionEnd } = field
+    if (field.value.length - (selectionEnd - selectionStart) + emoji.length > field.maxLength) {
+      fail(Error('tooLong'))
+      return false
+    }
+    field.setRangeText(emoji, selectionStart, selectionEnd, 'end')
+    edit(field.value)
+    closePicker()
+    return true
+  }
+  useEffect(() => {
+    if (!picker) return
+    function dismiss(event) {
+      if (!composer.current.contains(event.target)) toggle(false)
+    }
+    document.addEventListener('pointerdown', dismiss)
+    return () => document.removeEventListener('pointerdown', dismiss)
+  }, [picker])
   const busy = progress !== null
   async function send(sticker, again = false) {
-    if (busy || (!again && !draft.trim() && !img && !sticker)) return
+    if (!ready || busy || (!again && (pending || (!draft.trim() && !img && !sticker)))) return
     toggle(false)
     set(0)
     let payload = again ? pending : null
@@ -220,7 +248,6 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
       sticky.current = true
       atEnd(true)
       await sync()
-      input.current?.focus()
     } catch (e) {
       if (payload && e.message !== 'changed') retry(payload)
       else retry(null)
@@ -230,6 +257,19 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
       set(null)
     }
   }
+  // Some software keyboards only emit beforeinput for the return key.
+  const onBeforeInput = useEffectEvent((event) => {
+    if (event.isComposing || shiftEnter.current || !event.cancelable) return
+    if (event.inputType === 'insertLineBreak' || event.inputType === 'insertParagraph') {
+      event.preventDefault()
+      send()
+    }
+  })
+  useEffect(() => {
+    const field = input.current
+    field.addEventListener('beforeinput', onBeforeInput)
+    return () => field.removeEventListener('beforeinput', onBeforeInput)
+  }, [])
   const file = (f) =>
     f &&
     !busy &&
@@ -334,7 +374,16 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
           )
         })}
       </div>
-      <div className="composer">
+      <div
+        className="composer"
+        ref={composer}
+        onKeyDown={(e) => {
+          if (picker && e.key === 'Escape' && !e.nativeEvent.isComposing) {
+            e.preventDefault()
+            closePicker()
+          }
+        }}
+      >
         {!bottom && (
           <Icon
             className="down"
@@ -347,7 +396,8 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
             <ChevronDown />
           </Icon>
         )}
-        {picker && <Stickers pick={(s) => send(s)} />}
+        {picker === 'stickers' && <Stickers pick={(s) => send(s)} />}
+        {picker === 'emoji' && <EmojiPicker pick={insertEmoji} close={closePicker} />}
         {img && (
           <div className="row attachment">
             <AttachmentPreview image={img} />
@@ -403,18 +453,37 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
           <Icon
             disabled={busy || !!pending}
             label={t('贴纸', 'Stickers')}
-            onClick={() => toggle(!picker)}
+            aria-expanded={picker === 'stickers'}
+            onClick={() => toggle(picker === 'stickers' ? false : 'stickers')}
           >
             <Sticker />
+          </Icon>
+          <Icon
+            disabled={busy || !!pending}
+            label={t('表情', 'Emoji')}
+            aria-haspopup="dialog"
+            aria-expanded={picker === 'emoji'}
+            onClick={() => toggle(picker === 'emoji' ? false : 'emoji')}
+          >
+            <Smile />
           </Icon>
           <textarea
             ref={input}
             rows={1}
             value={draft}
-            disabled={busy || !!pending}
+            readOnly={busy || !!pending}
+            enterKeyHint="send"
+            title={t('Enter 发送，Shift+Enter 换行', 'Enter to send, Shift+Enter for a new line')}
             maxLength={8000}
             placeholder={t('输入消息…', 'Message…')}
             onChange={(e) => edit(e.target.value)}
+            onPointerDown={() => toggle(false)}
+            onBlur={() => {
+              shiftEnter.current = false
+            }}
+            onKeyUp={() => {
+              shiftEnter.current = false
+            }}
             onPaste={(e) => {
               if (e.clipboardData.files.length) {
                 e.preventDefault()
@@ -422,22 +491,21 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
               }
             }}
             onKeyDown={(e) => {
-              if (
-                e.key === 'Enter' &&
-                !e.shiftKey &&
-                !e.nativeEvent.isComposing &&
-                matchMedia('(min-width:761px)').matches
-              ) {
-                e.preventDefault()
-                send()
-              }
+              if (e.key !== 'Enter') return
+              shiftEnter.current = e.shiftKey
+              if (e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return
+              e.preventDefault()
+              if (!e.repeat) send()
             }}
           />
           <Icon
             className="primary send"
             label={t('发送', 'Send')}
             disabled={!ready || busy || !!pending || (!draft.trim() && !img)}
-            onClick={() => send()}
+            onClick={() => {
+              input.current.focus()
+              send()
+            }}
           >
             <SendHorizontal />
           </Icon>

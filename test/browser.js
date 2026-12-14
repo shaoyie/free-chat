@@ -69,6 +69,60 @@ async function register(p, id, display) {
 async function layout(p) {
   assert(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1))
 }
+async function checkComposer(p, mobile) {
+  const field = p.locator('textarea')
+  const label = mobile ? 'Emoji' : '表情'
+  const prefix = mobile ? 'Mobile' : '桌面'
+  await field.fill(prefix + 'x!')
+  await field.evaluate((el) => el.setSelectionRange(el.value.length - 2, el.value.length - 1))
+  await button(p, label)
+  await wait(p, '.emoji-grid button')
+  await layout(p)
+  if (process.env.SHOTS)
+    await p.screenshot({ path: mobile ? '/tmp/fc-emoji-mobile.png' : '/tmp/fc-emoji-desktop.png' })
+  await p.locator('.emoji-picker input').fill(mobile ? 'thumbs up' : '赞')
+  const thumb = p.locator('.emoji-grid').getByRole('button', { name: '👍', exact: true })
+  if (mobile) await thumb.tap()
+  else await thumb.click()
+  assert.equal(await field.inputValue(), prefix + '👍!')
+  assert.equal(await field.evaluate((el) => el.selectionStart), prefix.length + 2)
+  await button(p, label)
+  await button(p, mobile ? 'Recent' : '最近使用')
+  await thumb.waitFor()
+  await p.keyboard.press('Escape')
+  await p.locator('.emoji-picker').waitFor({ state: 'hidden' })
+  await field.press('End')
+  await field.press('Shift+Enter')
+  await p.keyboard.insertText('第二行')
+  const expected = prefix + '👍!\n第二行'
+  assert.equal(await field.inputValue(), expected)
+  await field.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+  await field.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 })
+  await field.dispatchEvent('keydown', { key: 'Enter', repeat: true })
+  assert.equal(await field.inputValue(), expected)
+  await field.press('Enter')
+  const sent = p.locator('.bubble').filter({ hasText: prefix })
+  await sent.waitFor()
+  assert.equal(await sent.textContent(), expected)
+  await wait(p, 'textarea:not([readonly])')
+  assert.equal(await field.inputValue(), '')
+  if (mobile) {
+    await field.fill('Soft keyboard')
+    const prevented = await field.evaluate(
+      (el) =>
+        !el.dispatchEvent(
+          new InputEvent('beforeinput', {
+            inputType: 'insertLineBreak',
+            cancelable: true,
+            bubbles: true,
+          }),
+        ),
+    )
+    assert(prevented)
+    await p.locator('.bubble').filter({ hasText: 'Soft keyboard' }).waitFor()
+    await wait(p, 'textarea:not([readonly])')
+  }
+}
 let a, b
 try {
   b = await page(390, 'en-US')
@@ -81,6 +135,7 @@ try {
   await fill(a, 'username', bob)
   await button(a, '开始聊天')
   await wait(a, 'textarea')
+  await checkComposer(a, false)
   const text = '周末见，See You!'
   await a.locator('textarea').fill(text)
   await button(a, '发送')
@@ -126,6 +181,8 @@ try {
   await wait(b, '.lightbox img')
   await b.locator('.lightbox').click()
   if (process.env.MOTION) await receiveMotion(b)
+  await checkComposer(b, true)
+  await visible(a, 'Soft keyboard')
   await b.locator('textarea').fill('Received!')
   await button(b, 'Send')
   await visible(a, 'Received!')

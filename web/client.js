@@ -147,6 +147,10 @@ export const errors = {
   taken: ['用户名已经存在', 'Username taken'],
   changed: ['房间已更新，请刷新后重试', 'Room changed. Refresh and retry.'],
   invalid: ['请检查填写内容', 'Check your input'],
+  tooLong: [
+    '插入后会超过 8000 字符的消息上限',
+    'Adding this emoji would exceed the 8,000 character limit',
+  ],
   denied: ['无权执行该操作', 'Access denied'],
   limit: ['请求过于频繁，请稍后再试', 'Too many requests. Try again later.'],
   imageError: [

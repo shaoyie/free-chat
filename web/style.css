@@ -665,6 +665,57 @@ footer .avatar,
   overflow: auto;
   z-index: 2;
 }
+.compose [aria-expanded='true'],
+.emoji-categories [aria-pressed='true'] {
+  background: var(--soft);
+  color: var(--accent);
+}
+.emoji-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: min(420px, 58dvh);
+}
+.emoji-picker .row {
+  gap: 4px;
+}
+.emoji-picker input[type='search'] {
+  padding: 8px 12px;
+}
+.emoji-categories,
+.emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+}
+.emoji-categories button {
+  padding: 8px 0;
+}
+.emoji-categories svg {
+  width: 18px;
+  height: 18px;
+}
+.emoji-grid {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  align-content: start;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  height: 240px;
+}
+.emoji-grid button {
+  font:
+    24px/1 'Apple Color Emoji',
+    'Segoe UI Emoji',
+    'Noto Color Emoji',
+    sans-serif;
+  padding: 0;
+  height: 40px;
+  outline-offset: -2px;
+}
+.emoji-grid small {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 30px 0;
+}
 .grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

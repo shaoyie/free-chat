@@ -3,7 +3,7 @@ WORKDIR /app
 COPY package*.json ./
 FROM base AS build
 RUN npm ci --no-audit
-COPY index.html shared.js ./
+COPY index.html shared.js vite.config.js ./
 COPY web web
 COPY examples/cats examples/cats
 RUN npm run build
