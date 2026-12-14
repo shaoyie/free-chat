@@ -1,0 +1,147 @@
+import { aad, open, seal, un64, b64, bytes } from '../shared.js'
+import { unwrap } from './keys.js'
+import cats from '../examples/cats/pack.json'
+const local = import.meta.glob('../examples/cats/*.webp', { eager: true, import: 'default' })
+export const builtin = {
+  ...cats,
+  id: 'builtin',
+  stickers: cats.stickers.map((s) => ({ ...s, hash: s.id })),
+}
+export function stickerUrl(id) {
+  return /^[a-f0-9]{64}$/.test(id) ? '/api/sticker/' + id : local['../examples/cats/' + id + '.webp']
+}
+export async function api(name, body = {}, signal) {
+  const response = await fetch('/api/' + name, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-free-chat': '1' },
+    body: JSON.stringify(body),
+    signal,
+  })
+  const data = await response.json()
+  if (!response.ok) {
+    if (response.status === 401) window.dispatchEvent(new Event('expired'))
+    throw Error(data.error)
+  }
+  return data
+}
+export function upload(payload, progress, signal) {
+  return new Promise((resolve, reject) => {
+    const req = new XMLHttpRequest()
+    req.open('POST', '/api/send')
+    req.setRequestHeader('x-free-chat', '1')
+    req.setRequestHeader('Content-Type', 'application/json')
+    req.upload.onprogress = (e) => progress(Math.floor((e.loaded * 100) / e.total))
+    req.responseType = 'json'
+    req.onload = () => {
+      if (req.status === 401) window.dispatchEvent(new Event('expired'))
+      return req.status === 200 ? resolve(req.response) : reject(Error(req.response?.error || 'network'))
+    }
+    req.onerror = req.ontimeout = req.onabort = () => reject(Error('network'))
+    req.timeout = 90000
+    signal.addEventListener('abort', () => req.abort(), { once: true })
+    req.send(JSON.stringify(payload))
+  })
+}
+export async function keysFor(detail, user, priv) {
+  const keys = {}
+  for (const x of detail.envelopes) {
+    try {
+      keys[x.epoch] = await unwrap(x, user, priv)
+    } catch {
+      keys[x.epoch] = null
+    }
+  }
+  return keys
+}
+export async function decode(m, keys) {
+  try {
+    const value = typeof m.body === 'string' ? await open(keys[m.epoch], m.body, aad(m)) : m.body
+    if (typeof value.text !== 'string' || (value.sticker && typeof value.sticker !== 'string'))
+      throw Error()
+    return { ...m, value }
+  } catch {
+    return { ...m, broken: true }
+  }
+}
+export async function preview(file) {
+  if (!file || file.size > 10 * 1024 * 1024) throw Error('imageError')
+  const head = Array.from(new Uint8Array(await file.slice(0, 12).arrayBuffer()))
+    .map((n) => n.toString(16).padStart(2, '0'))
+    .join('')
+  if (!/^(ffd8ff|89504e470d0a1a0a|47494638|52494646.{8}57454250)/.test(head)) throw Error('imageError')
+  const image = await createImageBitmap(file)
+  try {
+    if (image.width * image.height > 32000000) throw Error('imageError')
+    function scale(max) {
+      const ratio = Math.min(1, max / Math.max(image.width, image.height)),
+        canvas = document.createElement('canvas')
+      canvas.width = Math.max(1, Math.round(image.width * ratio))
+      canvas.height = Math.max(1, Math.round(image.height * ratio))
+      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height)
+      return canvas.toDataURL('image/webp', 0.86)
+    }
+    const data = { full: scale(2560), thumb: scale(420) }
+    if (data.full.length > 11000000) throw Error('imageError')
+    return data
+  } finally {
+    image.close()
+  }
+}
+export async function message(user, r, key, text, image, sticker) {
+  const m = {
+    mid: crypto.randomUUID(),
+    room: r.id,
+    epoch: r.epoch,
+    sender: user.id,
+    kind: image ? 'image' : sticker ? 'sticker' : 'text',
+  }
+  const value = { text }
+  if (sticker) {
+    value.sticker = sticker.hash
+    value.text = sticker.name['zh-CN'] + ' ' + sticker.name.en
+  }
+  if (image) {
+    const k = bytes(32),
+      t = bytes(32)
+    value.fileKey = b64(k)
+    value.thumbKey = b64(t)
+    m.media = {
+      full: await seal(k, image.full, aad(m) + '/full'),
+      thumb: await seal(t, image.thumb, aad(m) + '/thumb'),
+    }
+  }
+  m.body = r.kind === 'public' ? value : await seal(key, value, aad(m))
+  return m
+}
+export async function loadImage(m, full) {
+  const { data } = await api('attachment', { id: m.id, full })
+  const result = await open(
+    un64(full ? m.value.fileKey : m.value.thumbKey),
+    data,
+    aad(m) + (full ? '/full' : '/thumb'),
+  )
+  if (!/^data:image\/(webp|png|jpeg);base64,/.test(result)) throw Error('imageError')
+  return result
+}
+export const errors = {
+  credentials: ['用户名或登录密码有误', 'Check your username and password'],
+  closed: ['已关闭注册', 'Registration closed'],
+  expired: ['登录已过期', 'Session expired'],
+  badKey: ['密保密码或恢复密钥有误', 'Incorrect passphrase or recovery key'],
+  missing: ['未找到其他用户', 'No other user found'],
+  taken: ['用户名已经存在', 'Username taken'],
+  changed: ['房间已更新，请刷新后重试', 'Room changed. Refresh and retry.'],
+  invalid: ['请检查填写内容', 'Check your input'],
+  denied: ['无权执行该操作', 'Access denied'],
+  limit: ['请求过于频繁，请稍后再试', 'Too many requests. Try again later.'],
+  imageError: [
+    '请选择 10 MiB 以内的 JPEG、PNG、GIF 或 WebP 图片',
+    'Choose JPEG, PNG, GIF or WebP up to 10 MiB',
+  ],
+  origin: ['访问地址与 ORIGIN 配置不符', 'Address must match ORIGIN'],
+  server: ['服务器错误，请重试', 'Server error. Try again.'],
+  different: ['请设置不同的密保密码', 'Choose a separate passphrase'],
+  unlock: ['请先解锁私密消息', 'Unlock private chats first'],
+  damaged: ['消息验证失败', 'Message verification failed'],
+  network: ['网络错误，请重试', 'Connection error. Try again.'],
+}

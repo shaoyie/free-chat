@@ -1,0 +1,43 @@
+services:
+  db:
+    image: ${MYSQL_IMAGE:-mysql:8.4}
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${ROOT_PASSWORD:?Run node scripts/init.js}
+      MYSQL_USER: chat
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Run node scripts/init.js}
+      MYSQL_DATABASE: chat
+    volumes:
+      - mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL","MYSQL_PWD=$$MYSQL_PASSWORD mysql -h 127.0.0.1 -u chat chat -e 'SELECT 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+  app:
+    build: .
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PORT:-3080}:3000"
+    environment:
+      DB_HOST: db
+      DB_PASSWORD: ${DB_PASSWORD}
+      ORIGIN: ${ORIGIN:?Set ORIGIN}
+      MASTER_FILE: /run/secrets/master
+      REGISTRATION: ${REGISTRATION:-true}
+      STICKER_ORIGINS: ${STICKER_ORIGINS:-}
+    secrets: [master]
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+secrets:
+  master:
+    file: ./secrets/master
+volumes:
+  mysql:

@@ -1,0 +1,7 @@
+*
+!package*.json
+!index.html
+!shared.js
+!web
+!examples
+!server

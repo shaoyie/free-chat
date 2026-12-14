@@ -1,0 +1,74 @@
+{
+  "id": "cats",
+  "version": 1,
+  "name": {
+    "zh-CN": "小猫日常",
+    "en": "Everyday cats"
+  },
+  "stickers": [
+    {
+      "id": "hello",
+      "name": {
+        "zh-CN": "你好",
+        "en": "Hello"
+      },
+      "url": "hello.webp"
+    },
+    {
+      "id": "love",
+      "name": {
+        "zh-CN": "喜欢",
+        "en": "Love"
+      },
+      "url": "love.webp"
+    },
+    {
+      "id": "wow",
+      "name": {
+        "zh-CN": "哇",
+        "en": "Wow"
+      },
+      "url": "wow.webp"
+    },
+    {
+      "id": "sleep",
+      "name": {
+        "zh-CN": "晚安",
+        "en": "Sleep"
+      },
+      "url": "sleep.webp"
+    },
+    {
+      "id": "yes",
+      "name": {
+        "zh-CN": "好哒",
+        "en": "Yes"
+      },
+      "url": "yes.webp"
+    },
+    {
+      "id": "hmm",
+      "name": {
+        "zh-CN": "疑问",
+        "en": "Hmm"
+      },
+      "url": "hmm.webp"
+    },
+    {
+      "id": "happy",
+      "name": {
+        "zh-CN": "开心",
+        "en": "Happy"
+      },
+      "url": "happy.webp"
+    },
+    {
+      "id": "sad",
+      "name": {
+        "zh-CN": "难过",
+        "en": "Sad"
+      },
+      "url": "sad.webp"
+    }
+  ]
+}

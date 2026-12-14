@@ -1,0 +1,9 @@
+node_modules
+dist
+.env
+secrets/
+*.log
+test-results/
+
+*.sql.gz
+chat-backup*.sql
