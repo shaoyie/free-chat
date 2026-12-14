@@ -60,7 +60,9 @@ export async function decode(m, keys) {
     const value = typeof m.body === 'string' ? await open(keys[m.epoch], m.body, aad(m)) : m.body
     if (typeof value.text !== 'string' || (value.sticker && typeof value.sticker !== 'string'))
       throw Error()
-    return { ...m, value }
+    const seq = value.replyTo
+    const replyTo = Number.isSafeInteger(seq) && seq > 0 && seq < m.seq ? seq : undefined
+    return { ...m, value, replyTo }
   } catch {
     return { ...m, broken: true }
   }
@@ -93,7 +95,7 @@ export async function preview(file) {
     image.close()
   }
 }
-export async function message(user, r, key, text, image, sticker) {
+export async function message(user, r, key, text, image, sticker, replyTo) {
   const m = {
     mid: crypto.randomUUID(),
     room: r.id,
@@ -102,6 +104,7 @@ export async function message(user, r, key, text, image, sticker) {
     kind: image ? 'image' : sticker ? 'sticker' : 'text',
   }
   const value = { text }
+  if (replyTo) value.replyTo = replyTo
   if (sticker) {
     value.sticker = sticker.hash
     value.animated = sticker.animated

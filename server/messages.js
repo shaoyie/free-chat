@@ -10,6 +10,7 @@ const media = z.object({
 })
 const content = z.object({
   text: z.string().max(8000),
+  replyTo: pos.optional(),
   sticker: z.string().max(100).optional(),
   animated: z.boolean().optional(),
   gif: z.boolean().optional(),
@@ -32,7 +33,10 @@ export async function send(uid, b) {
   return transaction(async (q) => {
     await q('SELECT id FROM rooms WHERE id=? FOR UPDATE', [m.room])
     const r = await access(q, m.room, uid)
-    const [old] = await q('SELECT seq,fingerprint FROM messages WHERE sender=? AND mid=?', [uid, m.mid])
+    const [old] = await q('SELECT seq,fingerprint FROM messages WHERE sender=? AND mid=?', [
+      uid,
+      m.mid,
+    ])
     if (old) {
       check(old.fingerprint === hash && old.seq >= r.firstSeq, 'changed', 409)
       return { seq: old.seq }
@@ -40,6 +44,8 @@ export async function send(uid, b) {
     check(m.epoch === r.epoch, 'changed', 409)
     const pub = r.kind === 'public'
     check(pub === (typeof m.body === 'object'))
+    if (pub && m.body.replyTo !== undefined)
+      check(m.body.replyTo >= r.firstSeq && m.body.replyTo <= r.seq)
     const body = pub ? await seal(publicKey(m.room), m.body, aad(m)) : m.body
     const seq = r.seq + 1
     const { insertId } = await q(
@@ -58,19 +64,31 @@ export async function send(uid, b) {
   })
 }
 const visible = ` FROM messages a JOIN members m ON m.room=a.room AND m.uid=? JOIN users u ON a.sender=u.id WHERE a.room=? AND m.role<>'invited' AND a.seq>=m.firstSeq `
-const cols = 'SELECT a.id,a.room,a.seq,a.mid,a.kind,a.epoch,a.body,a.sender,a.sent,u.display,u.username '
+const cols =
+  'SELECT a.id,a.room,a.seq,a.mid,a.kind,a.epoch,a.body,a.sender,a.sent,u.display,u.username '
 export async function history(uid, b) {
   const room = uuid.parse(b.room),
     r = await access(sql, room, uid)
-  const after = b.after !== undefined
-  const cursor = after ? z.int().nonnegative().parse(b.after) : pos.parse(b.before ?? r.seq + 1)
-  const list = await sql(
-    cols +
-      visible +
-      (after ? ' AND a.seq>? ORDER BY a.seq' : ' AND a.seq<? ORDER BY a.seq DESC') +
-      ' LIMIT 50',
-    [uid, room, cursor],
-  )
+  // Resolve off-page replies under exactly the same visibility rules as ordinary history.
+  let list
+  if (b.seqs !== undefined) {
+    const seqs = z.array(pos).min(1).max(50).parse(b.seqs)
+    list = await sql(
+      cols + visible + ' AND a.seq IN (' + seqs.map(() => '?').join(',') + ') ORDER BY a.seq',
+      [uid, room, ...seqs],
+    )
+  } else {
+    const after = b.after !== undefined
+    const cursor = after ? z.int().nonnegative().parse(b.after) : pos.parse(b.before ?? r.seq + 1)
+    list = await sql(
+      cols +
+        visible +
+        (after ? ' AND a.seq>? ORDER BY a.seq' : ' AND a.seq<? ORDER BY a.seq DESC') +
+        ' LIMIT 50',
+      [uid, room, cursor],
+    )
+    if (!after) list.reverse()
+  }
   if (r.kind === 'public')
     for (const m of list) {
       try {
@@ -79,7 +97,7 @@ export async function history(uid, b) {
         m.body = null
       }
     }
-  return { list: after ? list : list.reverse(), latest: r.seq, epoch: r.epoch, first: r.firstSeq }
+  return { list, latest: r.seq, epoch: r.epoch, first: r.firstSeq }
 }
 export async function attachment(uid, b) {
   const [row] = await sql(
@@ -130,7 +148,10 @@ export async function search(uid, b) {
   let failed = 0
   try {
     if (r.kind !== 'public') {
-      const es = await sql('SELECT epoch,commitment FROM envelopes WHERE uid=? AND room=?', [uid, room])
+      const es = await sql('SELECT epoch,commitment FROM envelopes WHERE uid=? AND room=?', [
+        uid,
+        room,
+      ])
       for (const { epoch, commitment } of es) {
         if (!b.keys?.[epoch]) continue
         const key = un64(bin(32).parse(b.keys[epoch]))

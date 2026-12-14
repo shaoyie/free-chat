@@ -13,11 +13,13 @@ import {
   Check,
   CheckCheck,
   Camera,
+  Reply,
 } from 'lucide-react'
 import { useChat, Avatar, Icon, kindName } from './ui'
 import { api, keysFor, builtin, upload, message, preview, decode } from './client'
 import { Photo, StickerImage, AttachmentPreview } from './media'
 import EmojiPicker from './emoji'
+import { Quote, useQuotes } from './quote'
 function Stickers({ pick }) {
   const { lang, t, user, run } = useChat(),
     [packs, list] = useState([builtin]),
@@ -78,9 +80,11 @@ function Stickers({ pick }) {
 }
 export default function Chat({ current: r, show, go, drafts, jump, version, sync }) {
   const { t, user, priv, lang, run, fail } = useChat()
+  const saved = drafts.current[r.id]
   const [list, render] = useState([]),
     [d, details] = useState(),
-    [draft, write] = useState(drafts.current[r.id] || ''),
+    [draft, write] = useState(saved?.text || ''),
+    [replyTo, reply] = useState(saved?.replyTo >= r.firstSeq ? saved.replyTo : undefined),
     [img, attach] = useState(),
     [picker, toggle] = useState(false),
     [big, zoom] = useState(),
@@ -97,12 +101,15 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
     abort = useRef(),
     sticky = useRef(true),
     offset = useRef(),
-    lock = useRef(false)
+    pageRequest = useRef(null)
   const room = r.id,
     keyring = useRef({}),
     first = list[0]?.seq,
     last = list.at(-1)?.seq
-  const [focus, highlight] = useState(jump?.seq)
+  const original = useQuotes(list, room, r.firstSeq, replyTo, keyring, ready)
+  const [focus, highlight] = useState(jump)
+  const [browsing, browse] = useState(!!jump)
+  const latest = useRef(false)
   useEffect(() => {
     let live = true
     run(async () => {
@@ -125,18 +132,21 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
   const epoch = d?.room.epoch
   function append(batch) {
     render((prev) =>
-      [...new Map([...prev, ...batch].map((m) => [m.seq, m])).values()].sort((a, b) => a.seq - b.seq),
+      [...new Map([...prev, ...batch].map((m) => [m.seq, m])).values()].sort(
+        (a, b) => a.seq - b.seq,
+      ),
     )
   }
   useEffect(() => {
-    if (!epoch || epoch !== r.epoch || (ready && (last ?? r.firstSeq - 1) >= r.seq)) return
+    if (!epoch || epoch !== r.epoch || (ready && (browsing || (last ?? r.firstSeq - 1) >= r.seq)))
+      return
     let live = true
     run(async () => {
       const args = last
         ? { after: last }
         : focus
-          ? { before: focus + 20 }
-          : r.seq - r.readSeq > 50
+          ? { before: focus.seq + 20 }
+          : !latest.current && r.seq - r.readSeq > 50
             ? { after: r.readSeq }
             : {}
       const data = await api('history', { room, ...args })
@@ -151,34 +161,68 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
     return () => {
       live = false
     }
-  }, [last, ready, r.seq, epoch, r.epoch, version])
-  async function older() {
-    if (lock.current || !first || first <= r.firstSeq) return
-    lock.current = true
+  }, [last, ready, r.seq, epoch, r.epoch, version, browsing, focus])
+  useEffect(() => {
+    if (browsing && ready && last >= r.seq) browse(false)
+  }, [browsing, ready, last, r.seq])
+  async function loadPage(earlier) {
+    if (pageRequest.current || !ready) return
+    const request = new AbortController()
+    pageRequest.current = request
     try {
-      const res = await api('history', { room, before: first })
+      const cursor = earlier ? { before: first } : { after: last }
+      const res = await api('history', { room, ...cursor }, request.signal)
+      if (!area.current || res.epoch !== r.epoch) return
       const batch = await Promise.all(res.list.map((m) => decode(m, keyring.current)))
-      offset.current = area.current.scrollHeight - area.current.scrollTop
+      if (!area.current || request.signal.aborted) return
+      if (earlier) offset.current = area.current.scrollHeight - area.current.scrollTop
+      else sticky.current = false
       append(batch)
+    } catch (e) {
+      if (!request.signal.aborted) throw e
     } finally {
-      lock.current = false
+      pageRequest.current = null
     }
   }
+  function locate(seq) {
+    pageRequest.current?.abort()
+    highlight({ seq })
+    if (seq < first || seq > last) {
+      browse(true)
+      loaded(false)
+      render([])
+    }
+  }
+  function showLatest() {
+    pageRequest.current?.abort()
+    highlight(null)
+    sticky.current = true
+    atEnd(true)
+    if (browsing && last < r.seq) {
+      latest.current = true
+      browse(false)
+      loaded(false)
+      render([])
+    } else area.current.scrollTop = area.current.scrollHeight
+  }
+  useLayoutEffect(() => {
+    if (!focus || !ready) return
+    area.current.querySelector('.focused')?.scrollIntoView({ block: 'center' })
+    scroll()
+  }, [focus, ready])
   useLayoutEffect(() => {
     const el = area.current
     if (!el) return
     if (offset.current) {
       el.scrollTop = el.scrollHeight - offset.current
       offset.current = 0
-    } else if (focus && el.querySelector('.focused')) {
-      el.querySelector('.focused').scrollIntoView({ block: 'center' })
-      sticky.current = false
-      highlight(null)
     } else if (sticky.current) el.scrollTop = el.scrollHeight
-  }, [first, last])
+    scroll()
+  }, [first, last, replyTo])
   useEffect(() => {
     if (
       !last ||
+      !sticky.current ||
       !bottom ||
       last <= r.readSeq ||
       document.hidden ||
@@ -192,9 +236,14 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
     sticky.current = el.scrollHeight - el.scrollTop - el.clientHeight < 42
     atEnd(sticky.current)
   }
-  function edit(v) {
+  function edit(v, target = replyTo) {
     write(v)
-    drafts.current[room] = v
+    reply(target)
+    drafts.current[room] = { text: v, replyTo: target }
+  }
+  function chooseReply(seq) {
+    edit(draft, seq)
+    closePicker()
   }
   function closePicker() {
     toggle(false)
@@ -236,17 +285,15 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
           draft.trim(),
           sticker ? null : img,
           sticker,
+          replyTo,
         )
       }
       abort.current = new AbortController()
       await upload(payload, set, abort.current.signal)
       retry(null)
-      if (payload.kind !== 'sticker') {
-        edit('')
-        attach(null)
-      }
-      sticky.current = true
-      atEnd(true)
+      edit(payload.kind === 'sticker' ? draft : '', null)
+      if (payload.kind !== 'sticker') attach(null)
+      if (area.current) showLatest()
       await sync()
     } catch (e) {
       if (payload && e.message !== 'changed') retry(payload)
@@ -323,7 +370,7 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
       </header>
       <div className="messages" ref={area} onScroll={scroll} onClick={() => toggle(false)}>
         {first > r.firstSeq && (
-          <button className="older" onClick={() => run(older)}>
+          <button className="older" onClick={() => run(() => loadPage(true))}>
             {t('加载更早消息', 'Earlier messages')}
           </button>
         )}
@@ -338,12 +385,19 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
           const mine = m.sender === user.id
           return (
             <React.Fragment key={m.id}>
-              {(!i || dt(m.sent) !== dt(list[i - 1].sent)) && <div className="date">{dt(m.sent)}</div>}
-              <div className={'line ' + (mine ? 'mine ' : '') + (jump?.seq === m.seq ? 'focused' : '')}>
+              {(!i || dt(m.sent) !== dt(list[i - 1].sent)) && (
+                <div className="date">{dt(m.sent)}</div>
+              )}
+              <div
+                className={
+                  'line ' + (mine ? 'mine ' : '') + (focus?.seq === m.seq ? 'focused' : '')
+                }
+              >
                 {!mine && <Avatar name={m.display} />}
                 <div>
                   {!mine && r.kind !== 'direct' && <small>{m.display}</small>}
                   <div className={'bubble ' + (m.kind === 'sticker' ? 'sticker' : '')}>
+                    {m.replyTo && <Quote original={original(m.replyTo)} locate={locate} />}
                     {m.broken ? (
                       t('消息无法解密', 'Cannot decrypt')
                     ) : m.kind === 'sticker' ? (
@@ -360,7 +414,10 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
                     )}
                   </div>
                   <time>
-                    {new Date(m.sent).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' })}{' '}
+                    {new Date(m.sent).toLocaleTimeString(lang, {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}{' '}
                     {mine &&
                       (r.kind === 'direct' && other?.readSeq >= m.seq ? (
                         <CheckCheck size={15} />
@@ -369,39 +426,65 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
                       ))}
                   </time>
                 </div>
+                {!m.broken && (
+                  <Icon
+                    className="reply"
+                    label={t('引用回复', 'Reply')}
+                    disabled={busy || !!pending}
+                    onClick={() => chooseReply(m.seq)}
+                  >
+                    <Reply />
+                  </Icon>
+                )}
               </div>
             </React.Fragment>
           )
         })}
+        {browsing && last < r.seq && (
+          <button className="older" onClick={() => run(() => loadPage(false))}>
+            {t('加载更新消息', 'Newer messages')}
+          </button>
+        )}
       </div>
       <div
         className="composer"
         ref={composer}
         onKeyDown={(e) => {
-          if (picker && e.key === 'Escape' && !e.nativeEvent.isComposing) {
+          if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
             e.preventDefault()
-            closePicker()
+            if (picker) closePicker()
+            else if (replyTo && !busy && !pending) chooseReply(null)
           }
         }}
       >
-        {!bottom && (
-          <Icon
-            className="down"
-            label={t('最新消息', 'Latest')}
-            onClick={() => {
-              area.current.scrollTop = area.current.scrollHeight
-              scroll()
-            }}
-          >
+        {(!bottom || browsing) && ready && (
+          <Icon className="down" label={t('最新消息', 'Latest')} onClick={showLatest}>
             <ChevronDown />
           </Icon>
         )}
         {picker === 'stickers' && <Stickers pick={(s) => send(s)} />}
         {picker === 'emoji' && <EmojiPicker pick={insertEmoji} close={closePicker} />}
+        {replyTo && (
+          <div className="row replying">
+            <Reply size={18} />
+            <Quote original={original(replyTo)} locate={locate} />
+            <Icon
+              label={t('取消引用', 'Cancel reply')}
+              disabled={busy || !!pending}
+              onClick={() => chooseReply(null)}
+            >
+              <X />
+            </Icon>
+          </div>
+        )}
         {img && (
           <div className="row attachment">
             <AttachmentPreview image={img} />
-            <Icon label={t('移除', 'Remove')} disabled={busy || !!pending} onClick={() => attach(null)}>
+            <Icon
+              label={t('移除', 'Remove')}
+              disabled={busy || !!pending}
+              onClick={() => attach(null)}
+            >
               <X />
             </Icon>
           </div>

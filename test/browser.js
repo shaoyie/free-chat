@@ -123,6 +123,40 @@ async function checkComposer(p, mobile) {
     await wait(p, 'textarea:not([readonly])')
   }
 }
+async function checkOlderReply(p, name) {
+  // Seed a full page between the quoted original and its reply, then reopen the room.
+  await p.evaluate(async (name) => {
+    async function post(path, body) {
+      const res = await fetch('/api/' + path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-free-chat': '1' },
+        body: JSON.stringify(body),
+      })
+      if (!res.ok) throw Error(path + ' ' + res.status)
+      return res.json()
+    }
+    const { id: room, epoch } = (await post('rooms', {})).rooms.find((r) => r.name === name)
+    const send = (body) => post('send', { room, epoch, mid: crypto.randomUUID(), kind: 'text', body })
+    for (let i = 0; i < 5; i++)
+      await Promise.all(Array.from({ length: 10 }, (_, j) => send({ text: 'page ' + (10 * i + j) })))
+    const { seq } = await send({ text: 'Across pages', replyTo: 1 })
+    await post('read', { room, seq })
+  }, name)
+  await p.reload()
+  await p.locator('aside .room').filter({ hasText: name }).click()
+  const quote = p.locator('.bubble .quote').filter({ hasText: 'Public hello' })
+  await quote.waitFor()
+  assert.equal(await p.locator('.line').count(), 50)
+  await quote.click()
+  await p.locator('.focused').filter({ hasText: 'Public hello' }).waitFor()
+  await button(p, 'Newer messages')
+  await quote.waitFor()
+  await button(p, 'Latest')
+  await p.waitForFunction(() => {
+    const m = document.querySelector('.messages')
+    return m.scrollHeight - m.scrollTop - m.clientHeight < 2
+  })
+}
 let a, b
 try {
   b = await page(390, 'en-US')
@@ -140,12 +174,18 @@ try {
   await a.locator('textarea').fill(text)
   await button(a, '发送')
   await visible(a, text)
+  await a.locator('.line').filter({ hasText: text }).locator('.reply').click()
+  await a.locator('.replying').filter({ hasText: text }).waitFor()
+  await a.keyboard.press('Escape')
+  await a.locator('.replying').waitFor({ state: 'hidden' })
+  await a.locator('.line').filter({ hasText: text }).locator('.reply').click()
   await wait(a, 'button[aria-label=发送图片]:enabled')
   await a.locator('input[type=file]').first().setInputFiles('examples/cats/love.webp')
   await wait(a, '.attachment')
   await a.locator('textarea').fill('蓝天')
   await button(a, '发送')
   await wait(a, '.photo img')
+  await a.locator('.line:has(.photo) .reply').click()
   await button(a, '贴纸')
   await a.locator('.grid img').first().click()
   await wait(a, '.sticker img')
@@ -177,15 +217,22 @@ try {
       .evaluate((img) => img.decode())
   await wait(b, '.photo img')
   await wait(b, '.sticker img')
+  await b.locator('.bubble:has(.photo) .quote').filter({ hasText: text }).waitFor()
+  await b.locator('.sticker .quote').filter({ hasText: '[Photo] 蓝天' }).waitFor()
   await b.locator('.photo').first().click()
   await wait(b, '.lightbox img')
   await b.locator('.lightbox').click()
   if (process.env.MOTION) await receiveMotion(b)
   await checkComposer(b, true)
   await visible(a, 'Soft keyboard')
+  await b.locator('.line:has(.sticker) .reply').first().tap()
+  await b.locator('.replying').filter({ hasText: '[Sticker]' }).waitFor()
+  await button(b, 'Cancel reply')
+  await b.locator('.line:has(.sticker) .reply').first().tap()
   await b.locator('textarea').fill('Received!')
   await button(b, 'Send')
-  await visible(a, 'Received!')
+  await a.locator('.bubble').filter({ hasText: 'Received!' }).locator('.quote').click()
+  await wait(a, '.focused .sticker')
   await layout(b)
   if (process.env.SHOTS) {
     await a.screenshot({ path: '/tmp/fc-chat.png' })
@@ -203,6 +250,10 @@ try {
   await button(b, 'Private room')
   await fill(b, 'name', 'Friends')
   await button(b, 'Create room')
+  await wait(b, '.start')
+  await b.locator('textarea').fill('Before invitation')
+  await button(b, 'Send')
+  await visible(b, 'Before invitation')
   await button(b, 'Chat details')
   await fill(b, 'username', alice)
   await button(b, 'Invite member')
@@ -214,6 +265,11 @@ try {
   await button(a, '发送')
   await button(b, 'Close')
   await visible(b, 'group text')
+  await b.locator('.line').filter({ hasText: 'Before invitation' }).locator('.reply').tap()
+  await b.locator('textarea').fill('After invitation')
+  await button(b, 'Send')
+  await a.locator('.bubble').filter({ hasText: 'After invitation' }).getByText('原消息不可用').waitFor()
+  assert.equal(await a.getByText('Before invitation').count(), 0)
   await a.setViewportSize({ width: 768, height: 820 })
   await layout(a)
   await button(a, '设置')
@@ -245,6 +301,7 @@ try {
     await sendMotion(a)
     await receiveMotion(b)
   }
+  await checkOlderReply(a, 'Public ' + tag)
   await button(a, 'Search messages')
   await fill(a, 'word', 'public')
   await button(a, 'Search')
@@ -255,11 +312,13 @@ try {
   await button(a, 'Delete room and history')
   await a.locator('.modal').waitFor({ state: 'hidden' })
   await a.locator('aside .room').filter({ hasText: 'Friends' }).click()
+  await fill(a, 'pass', phrase)
+  await a.locator('form .primary').click()
   await visible(a, 'group text')
   await layout(a)
   assert.deepEqual(errors, [])
   console.log(
-    'OK offline DM, image, sticker, recovery, search, live chat, invitation, group rekey, locale, responsive layout',
+    'OK offline DM, replies, history visibility, image, sticker, recovery, search, live chat, invitation, group rekey, locale, responsive layout',
   )
 } catch (e) {
   console.error(errors)

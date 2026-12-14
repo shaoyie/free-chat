@@ -20,8 +20,8 @@ export async function installMotionPack(importPack) {
   assert.equal(result.stickers[0].animated, true)
 }
 
-async function checkFrames(image, playing) {
-  await image.evaluate((el) => el.decode())
+async function checkFrames(image) {
+  await image.waitFor()
   const colors = new Set()
   for (let i = 0; i < 10; i++) {
     const png = await image.screenshot()
@@ -29,55 +29,54 @@ async function checkFrames(image, playing) {
     const pos = (Math.floor(info.height / 2) * info.width + Math.floor(info.width / 2)) * info.channels
     if (data[pos] - data[pos + 2] > 100) colors.add('red')
     if (data[pos + 2] - data[pos] > 100) colors.add('blue')
-    if (playing && colors.size === 2) return
+    if (colors.size === 2) return
     await image.page().waitForTimeout(65)
   }
-  assert.deepEqual([...colors].sort(), playing ? ['blue', 'red'] : ['red'])
+  assert.deepEqual([...colors].sort(), ['blue', 'red'])
 }
 
 export async function sendMotion(page) {
   const file = { name: 'two-frames.gif', mimeType: 'image/gif', buffer: await gifFixture() }
   await page.locator('input[type=file]').first().setInputFiles(file)
   const preview = page.locator('.attachment img')
-  await preview.hover()
-  await checkFrames(preview, true)
+  await checkFrames(preview)
   await page.locator('.compose .send').click()
   const gif = page.locator('.photo img[alt=GIF]').last()
   await gif.waitFor()
-  await checkFrames(gif, false)
-  await gif.hover()
-  await checkFrames(gif, true)
-  await page.mouse.move(5, 5)
-  await checkFrames(gif, false)
-  await page.locator('.photo:has(img[alt=GIF])').last().focus()
-  await checkFrames(gif, true)
   await page.locator('textarea').focus()
-  await checkFrames(gif, false)
+  await checkFrames(gif)
   await page.getByRole('button', { name: /^(贴纸|Stickers)$/ }).click()
   await page
     .locator('.picker .scroll button')
     .filter({ hasText: /^(动态测试|Motion)$/ })
     .click()
   const sticker = page.locator('.grid img')
-  await checkFrames(sticker, false)
-  await sticker.hover()
-  await checkFrames(sticker, true)
+  await checkFrames(sticker)
   await sticker.click()
   const sent = page.locator('.sticker img[alt*="Motion"]').last()
-  await sent.hover()
-  await checkFrames(sent, true)
-  await page.mouse.move(5, 5)
-  await checkFrames(sent, false)
+  await checkFrames(sent)
+  // Move both items outside the scroll container without touching either image.
+  const messages = page.locator('.messages')
+  await messages.evaluate((el) => {
+    el.lastElementChild.style.marginBottom = '150vh'
+    el.scrollTop = el.scrollHeight
+  })
+  await page.locator('.photo img[alt=GIF][src^="data:image/webp"]').last().waitFor()
+  await page.locator('.sticker img[alt*="Motion"][src$="?still=1"]').last().waitFor()
+  await messages.evaluate((el) => {
+    el.lastElementChild.style.marginBottom = ''
+    el.scrollTop = el.scrollHeight
+  })
+  await checkFrames(gif)
+  await checkFrames(sent)
 }
 
 export async function receiveMotion(page) {
   const gif = page.locator('.photo img[alt=GIF]')
+  await checkFrames(gif)
   await gif.tap()
-  await checkFrames(page.locator('.lightbox img'), true)
+  await checkFrames(page.locator('.lightbox img'))
   await page.locator('.lightbox').tap()
-  const sticker = page.locator('.sticker img[alt*="Motion"]')
-  await sticker.tap()
-  await checkFrames(sticker, true)
   await page.locator('textarea').tap()
-  await checkFrames(sticker, false)
+  await checkFrames(page.locator('.sticker img[alt*="Motion"]'))
 }

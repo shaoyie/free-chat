@@ -580,17 +580,91 @@ footer .avatar,
 .focused .bubble {
   outline: 3px solid #ffb14b;
 }
-.bubble.sticker {
+.reply {
+  flex: none;
+  align-self: center;
+  color: var(--muted);
+  border-radius: 50%;
+  margin-bottom: 18px;
+  transition:
+    opacity 0.15s,
+    background 0.15s;
+}
+.reply svg {
+  width: 17px;
+  height: 17px;
+}
+.mine .reply {
+  order: -1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .line:not(:hover):not(:focus-within) .reply {
+    opacity: 0;
+  }
+}
+.reply:hover {
+  background: white;
+}
+.quote {
+  display: grid;
+  justify-content: stretch;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+  max-width: 100%;
+  border-radius: 4px 9px 9px 4px;
+  border-left: 3px solid var(--accent);
+  background: var(--soft);
+  color: #515472;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+  font-weight: 400;
+}
+.quote strong {
+  color: var(--accent);
+}
+.quote span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.bubble .quote {
+  width: 100%;
+}
+.mine .quote {
+  background: #31259555;
+  border-color: #d9d3ff;
+  color: white;
+}
+.mine .quote strong {
+  color: #eceaff;
+}
+button.quote:hover {
+  text-decoration: underline;
+}
+.replying {
+  padding: 0 6px 8px;
+  color: var(--accent);
+}
+.replying .quote {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.bubble.sticker:not(:has(.quote)) {
   background: transparent;
   padding: 0;
   box-shadow: none;
 }
 .sticker img {
   width: 122px;
+  max-width: 100%;
   display: block;
 }
-.sticker button {
-  padding: 0;
+.mine .sticker img {
+  margin-left: auto;
 }
 .photo {
   position: relative;
