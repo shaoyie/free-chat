@@ -12,8 +12,9 @@
     sans-serif;
   color: #242539;
   background: #f6f6fb;
-  --accent: #6555df;
-  --soft: #efedff;
+  --accent: #7469c7;
+  --accent-ink: #695eb6;
+  --soft: #f2f1fc;
   --edge: #e8e8f1;
   --muted: #727588;
 }
@@ -65,10 +66,10 @@ a {
 }
 button:hover {
   background: #f3f3fa;
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 :focus-visible {
-  outline: 3px solid #9287f4;
+  outline: 3px solid #958cd9;
   outline-offset: 1px;
 }
 button:disabled {
@@ -85,10 +86,10 @@ button.primary {
   background: var(--accent);
   color: white;
   padding: 12px 18px;
-  box-shadow: 0 3px 7px #5442dc19;
+  box-shadow: 0 3px 7px #6359b719;
 }
 button.primary:not(:disabled):hover {
-  background: #5042cd;
+  background: var(--accent-ink);
 }
 button.danger {
   color: #c33b58;
@@ -98,7 +99,7 @@ button.danger {
 a,
 .active,
 button.subtle {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 .active,
 button.subtle {
@@ -187,7 +188,7 @@ form,
   white-space: nowrap;
 }
 .landing {
-  background: linear-gradient(115deg, #edeaff, #faf9ff 69%, #f6f4ff);
+  background: linear-gradient(115deg, #f0effb, #faf9ff 69%, #f7f6fd);
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -259,7 +260,7 @@ nav button.subtle {
   border-radius: 30px 30px 5px 30px;
 }
 .back i {
-  background: #e3e0ff;
+  background: #e7e5fa;
 }
 .drawing img {
   width: 149px;
@@ -279,7 +280,7 @@ nav button.subtle {
 .drawing em {
   left: 300px;
   top: 93px;
-  color: #aa9eff;
+  color: #afa6e9;
   font-size: 22px;
 }
 .card,
@@ -376,7 +377,7 @@ header {
 .section button {
   font-size: 13px;
   gap: 3px;
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 .roomlist,
 .messages {
@@ -446,8 +447,8 @@ header {
   flex-shrink: 0;
 }
 .c0 {
-  background: #e0ddff;
-  color: #6250c1;
+  background: #e7e4fa;
+  color: #6358ad;
 }
 .c1 {
   background: #ffe6d7;
@@ -631,7 +632,7 @@ footer .avatar,
   font-weight: 400;
 }
 .quote strong {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 .quote-thumb {
   display: grid;
@@ -665,8 +666,8 @@ footer .avatar,
   width: 100%;
 }
 .mine .quote {
-  background: #31259555;
-  border-color: #d9d3ff;
+  background: #362e7552;
+  border-color: #dfdbfa;
   color: white;
 }
 .mine .quote strong {
@@ -773,7 +774,7 @@ button.quote:hover {
 .compose [aria-expanded='true'],
 .emoji-categories [aria-pressed='true'] {
   background: var(--soft);
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 .emoji-picker {
   display: flex;

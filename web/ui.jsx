@@ -6,7 +6,7 @@ export function Logo() {
   return (
     <div className="logo">
       <svg width="36" height="36" viewBox="0 0 40 40" fill="none">
-        <path d="M3 18Q3 3 20 3Q37 3 37 19Q37 34 21 34L9 38L10 31Q3 27 3 18Z" fill="#6555df" />
+        <path d="M3 18Q3 3 20 3Q37 3 37 19Q37 34 21 34L9 38L10 31Q3 27 3 18Z" fill="var(--accent)" />
         <path d="M11 17h18M11 23h10" stroke="white" strokeWidth="3" strokeLinecap="round" />
         <circle cx="32" cy="8" r="5" fill="#ffb772" stroke="white" strokeWidth="2.5" />
       </svg>
