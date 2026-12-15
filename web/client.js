@@ -56,16 +56,32 @@ export async function keysFor(detail, user, priv) {
   return keys
 }
 export async function decode(m, keys) {
+  if (m.recalled) return m
+  // Use the remaining time from MySQL so device clock offsets do not change the window.
+  const modifyUntil = m.modifyMs > 0 ? Date.now() + Number(m.modifyMs) : 0
   try {
     const value = typeof m.body === 'string' ? await open(keys[m.epoch], m.body, aad(m)) : m.body
     if (typeof value.text !== 'string' || (value.sticker && typeof value.sticker !== 'string'))
       throw Error()
     const seq = value.replyTo
     const replyTo = Number.isSafeInteger(seq) && seq > 0 && seq < m.seq ? seq : undefined
-    return { ...m, value, replyTo }
+    return { ...m, value, replyTo, modifyUntil }
   } catch {
-    return { ...m, broken: true }
+    return { ...m, broken: true, modifyUntil }
   }
+}
+export async function modifyMessage(m, action, text, isPublic, key) {
+  const { room, seq, revision } = m
+  const payload = { room, seq, revision, action }
+  if (action === 'edit') {
+    if (isPublic) payload.text = text
+    else {
+      if (!key) throw Error('badKey')
+      // Keep the original epoch and attachment keys, with a fresh IV for the new body.
+      payload.body = await seal(key, { ...m.value, text }, aad(m))
+    }
+  }
+  return api('modify', payload)
 }
 export async function preview(file) {
   if (!file || file.size > 10 * 1024 * 1024) throw Error('imageError')
@@ -149,6 +165,8 @@ export const errors = {
   missing: ['未找到其他用户', 'No other user found'],
   taken: ['用户名已经存在', 'Username taken'],
   changed: ['房间已更新，请刷新后重试', 'Room changed. Refresh and retry.'],
+  outdated: ['消息已更新，请重新打开后再试', 'Message changed. Reopen it and try again.'],
+  windowClosed: ['消息已发送满 5 分钟，无法编辑或撤回', 'The 5-minute window to edit or recall this message has closed.'],
   invalid: ['请检查填写内容', 'Check your input'],
   tooLong: [
     '插入后会超过 8000 字符的消息上限',

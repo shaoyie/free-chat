@@ -1,5 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Clock3, Smile, Hand, Leaf, Apple, Car, Trophy, Lightbulb, Heart, Flag, X } from 'lucide-react'
+import {
+  Clock3,
+  Smile,
+  Hand,
+  Leaf,
+  Apple,
+  Car,
+  Trophy,
+  Lightbulb,
+  Heart,
+  Flag,
+  X,
+} from 'lucide-react'
 import { Icon, useChat } from './ui'
 
 const categories = [
@@ -49,6 +61,7 @@ export default function EmojiPicker({ pick, close }) {
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState(categories[1])
   const grid = useRef(null)
+  const shortcuts = useRef(null)
 
   useEffect(() => {
     loadCatalog().then(setCatalog, () => {
@@ -58,6 +71,9 @@ export default function EmojiPicker({ pick, close }) {
   }, [])
 
   const word = query.trim().toLowerCase()
+  const recentItems = catalog
+    ? recent.map((char) => catalog.find(([emoji]) => emoji === char)).filter(Boolean)
+    : []
   const items = !catalog
     ? []
     : word
@@ -65,7 +81,7 @@ export default function EmojiPicker({ pick, close }) {
           [emoji, en, zh, tags].join(' ').toLowerCase().includes(word),
         )
       : category[0] === -1
-        ? recent.map((char) => catalog.find(([emoji]) => emoji === char)).filter(Boolean)
+        ? recentItems
         : catalog.filter(([, group]) => group === category[0])
 
   function choose(emoji) {
@@ -85,9 +101,26 @@ export default function EmojiPicker({ pick, close }) {
     const step = steps[e.key]
     if (!step) return
     e.preventDefault()
-    const buttons = grid.current.children
+    const buttons = e.currentTarget.children
     const index = Array.prototype.indexOf.call(buttons, e.target)
-    buttons[index + step]?.focus()
+    if (step === 8 && e.currentTarget === shortcuts.current) grid.current.children[index]?.focus()
+    else if (step === -8 && index < 8 && shortcuts.current)
+      shortcuts.current.children[Math.min(index, shortcuts.current.children.length - 1)].focus()
+    else buttons[index + step]?.focus()
+  }
+
+  function emojiButton([emoji, , en, zh], index) {
+    return (
+      <button
+        type="button"
+        title={lang === 'zh' ? zh : en}
+        key={emoji}
+        tabIndex={index === 0 ? 0 : -1}
+        onClick={() => choose(emoji)}
+      >
+        {emoji}
+      </button>
+    )
   }
 
   return (
@@ -104,7 +137,8 @@ export default function EmojiPicker({ pick, close }) {
             if (e.nativeEvent.isComposing || e.keyCode === 229) return
             if (e.key === 'ArrowDown') {
               e.preventDefault()
-              grid.current.firstElementChild?.focus()
+              const firstRow = shortcuts.current || grid.current
+              firstRow.firstElementChild?.focus()
             }
             if (e.key === 'Enter' && word && items.length) {
               e.preventDefault()
@@ -134,19 +168,20 @@ export default function EmojiPicker({ pick, close }) {
           )
         })}
       </div>
+      {!word && category[0] !== -1 && recentItems.length > 0 && (
+        <div
+          className="emoji-grid emoji-recent"
+          role="group"
+          aria-label={t('最近使用', 'Recent')}
+          ref={shortcuts}
+          onKeyDown={navigate}
+        >
+          {recentItems.slice(0, 8).map(emojiButton)}
+        </div>
+      )}
       <small>{word ? t('搜索结果', 'Results') : t(category[2], category[3])}</small>
       <div className="emoji-grid" ref={grid} key={word || category[0]} onKeyDown={navigate}>
-        {items.map(([emoji, , en, zh], index) => (
-          <button
-            type="button"
-            title={lang === 'zh' ? zh : en}
-            key={emoji}
-            tabIndex={index === 0 ? 0 : -1}
-            onClick={() => choose(emoji)}
-          >
-            {emoji}
-          </button>
-        ))}
+        {items.map(emojiButton)}
         {!items.length && (
           <small>
             {!catalog

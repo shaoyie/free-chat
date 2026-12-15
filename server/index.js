@@ -10,7 +10,7 @@ import { z } from 'zod'
 import sharp from 'sharp'
 import { init, sql, sha } from './db.js'
 import { create, detail, manage, listing, bin, check } from './rooms.js'
-import { send, history, read, search, attachment } from './messages.js'
+import { send, modify, history, read, search, attachment } from './messages.js'
 
 const origin = new URL(process.env.ORIGIN || 'http://localhost:3080').origin
 if (!/^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))
@@ -133,6 +133,7 @@ const routes = {
   detail,
   manage,
   send,
+  modify,
   history,
   read,
   search,
@@ -195,7 +196,7 @@ const routes = {
   },
 }
 for (const [name, handler] of Object.entries(routes)) {
-  const max = { search: 100, security: 10, person: 50, create: 50, send: 150 }[name] || 1000
+  const max = { search: 100, security: 10, person: 50, create: 50, send: 150, modify: 150 }[name] || 1000
   app.post(
     '/api/' + name,
     {

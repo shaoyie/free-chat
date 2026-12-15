@@ -4,8 +4,9 @@ import { QuoteThumbnail } from './media'
 import { useChat } from './ui'
 
 // Never copy the original text into a reply. Resolve only the reader's visible history.
-export function useQuotes(list, room, firstSeq, replyTo, keyring, ready) {
+export function useQuotes(list, room, firstSeq, replyTo, keyring, ready, revision) {
   const [extra, cache] = useState(new Map())
+  useEffect(() => cache(new Map()), [revision])
   const messages = useMemo(() => {
     const all = new Map(extra)
     for (const entry of list) all.set(entry.seq, entry)
@@ -34,6 +35,8 @@ export function useQuotes(list, room, firstSeq, replyTo, keyring, ready) {
 
 export function Quote({ original, locate }) {
   const { t } = useChat()
+  if (original?.recalled)
+    return <span className="quote">{t('原消息已撤回', 'Original message recalled')}</span>
   if (!original || original.broken)
     return (
       <span className="quote">

@@ -25,6 +25,7 @@ export async function access(q, room, uid, allowInvite = false) {
 export async function listing(uid) {
   return sql(
     `SELECT r.id,r.kind,r.about,r.updated,r.seq,r.epoch,m.firstSeq,m.readSeq,m.role,
+ (SELECT CAST(COALESCE(MAX(c.revision),0) AS UNSIGNED) FROM message_changes c WHERE c.room=r.id) AS revision,
  IF(r.kind='direct',(SELECT u.display FROM members n JOIN users u ON u.id=n.uid WHERE n.room=r.id AND u.id<>m.uid LIMIT 1),r.name) AS name
  FROM members m JOIN rooms r ON r.id=m.room WHERE m.uid=? ORDER BY r.updated DESC`,
     [uid],

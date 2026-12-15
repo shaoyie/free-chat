@@ -111,6 +111,39 @@ console.log(
   'ms',
 )
 await c.call('search', search, 403)
+const edit = {
+  action: 'edit', room, seq: s1.seq, revision: 0,
+  body: await seal(k, { text: 'Corrected' }, aad(first)),
+}
+await a.call('modify', edit, 403)
+await a.call('modify', { ...edit, action: 'recall' }, 403)
+await c.call('modify', edit, 403)
+await b.call('modify', { ...edit, body: 'not ciphertext' }, 400)
+const edited = await b.call('modify', edit)
+await b.call('modify', edit, 409)
+const changes = await a.call('history', { room, sinceRevision: 0 })
+assert.equal(changes.list.length, 1)
+const corrected = changes.list[0]
+assert.equal(corrected.revision, edited.revision)
+assert.equal(corrected.id, messageId)
+assert.equal((await open(k, corrected.body, aad(corrected))).text, 'Corrected')
+assert.equal((await a.call('attachment', { id: messageId })).data, first.media.thumb)
+const oldPage = { ...search, before: page.before, keys: { 1: b64(k1), 2: b64(k) } }
+assert.equal((await a.call('search', oldPage)).hits.length, 0)
+assert.equal((await a.call('search', { ...oldPage, word: 'corrected' })).hits.length, 1)
+const recall = { action: 'recall', room, seq: s1.seq, revision: edited.revision }
+const recalled = await b.call('modify', recall)
+await b.call('modify', { ...edit, revision: recalled.revision }, 409)
+await b.call('send', first)
+const afterRecall = (await a.call('history', { room, sinceRevision: edited.revision })).list
+assert.equal(afterRecall.length, 1)
+assert(afterRecall[0].recalled)
+assert.equal(afterRecall[0].body, null)
+await b.call('attachment', { id: messageId, full: true }, 403)
+assert.equal((await a.call('search', { ...oldPage, word: 'corrected' })).hits.length, 0)
+const updatedRoom = (await a.call('rooms')).rooms.find((r) => r.id === room)
+assert.equal(updatedRoom.revision, recalled.revision)
+assert.equal(updatedRoom.seq, all.at(-1).seq)
 await change(b, 'role', a.id, { role: 'member' }, 403)
 await change(a, 'role', b.id, { role: 'admin' })
 await change(a, 'remove', b.id, { epoch: 2, ...(await distribute(room, 3, [a])) })
@@ -126,6 +159,8 @@ await change(a, 'invite', b.id)
 await change(b, 'join', null, { epoch: 3, ...(await distribute(room, 4, [a, b])) })
 assert.equal((await b.call('history', { room })).list.length, 0)
 assert.equal((await b.call('history', { room, seqs: [old.seq, s1.seq] })).list.length, 0)
+assert.equal((await b.call('history', { room, sinceRevision: 0 })).list.length, 0)
+await b.call('modify', recall, 403)
 assert.equal((await b.call('detail', { room })).envelopes.length, 1)
 await change(a, 'role', b.id, { role: 'owner' })
 await change(b, 'delete')
@@ -138,6 +173,13 @@ await b.call('send', { ...response, body: { ...response.body, replyTo: 2 } }, 40
 await b.call('send', response)
 assert.deepEqual((await a.call('history', { room: pub, seqs: [2] })).list[0].body, response.body)
 assert.equal((await a.call('search', { room: pub, word: 'hello' })).hits[0].body.text, 'Hello 公开')
+const pubEdit = { action: 'edit', room: pub, seq: 2, revision: 0, text: 'Revised' }
+await b.call('modify', { ...pubEdit, text: ' ' }, 400)
+const revision = (await b.call('modify', pubEdit)).revision
+const revised = (await a.call('search', { room: pub, word: 'revised' })).hits[0]
+assert.deepEqual(revised.body, { text: 'Revised', replyTo: 1 })
+await b.call('modify', { ...pubEdit, action: 'recall', revision })
+assert.equal((await a.call('search', { room: pub, word: 'revised' })).hits.length, 0)
 await a.call('manage', { room: pub, action: 'delete' })
 const pass2 = id()
 await b.call('security', { password, next: pass2 })

@@ -27,6 +27,11 @@ CREATE TABLE IF NOT EXISTS messages (
  body mediumtext NOT NULL, fingerprint char(64) NOT NULL, sent datetime(3) DEFAULT CURRENT_TIMESTAMP(3),
  UNIQUE KEY(room,seq), UNIQUE KEY(sender,mid), FOREIGN KEY(room) REFERENCES rooms(id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS message_changes (
+ room char(36) NOT NULL, seq int unsigned NOT NULL, revision bigint unsigned NOT NULL,
+ recalled boolean NOT NULL, PRIMARY KEY(room,seq), UNIQUE KEY(room,revision),
+ FOREIGN KEY(room,seq) REFERENCES messages(room,seq) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS media (
  messageId bigint unsigned PRIMARY KEY, thumb mediumblob NOT NULL, fullImage longblob NOT NULL,
  FOREIGN KEY(messageId) REFERENCES messages(id) ON DELETE CASCADE

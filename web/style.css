@@ -581,39 +581,62 @@ footer .avatar,
 .focused .bubble {
   outline: 3px solid #ffb14b;
 }
-.reply {
+.message-actions {
+  display: flex;
   flex: none;
   align-self: center;
+  margin-bottom: 18px;
+}
+.message-actions button {
   color: var(--muted);
   border-radius: 50%;
-  margin-bottom: 18px;
+  padding: 8px;
   transition:
     opacity 0.15s,
     background 0.15s;
 }
-.reply svg {
+.message-actions svg {
   width: 17px;
   height: 17px;
 }
-.mine .reply {
+.mine .message-actions {
   order: -1;
+  flex-direction: row-reverse;
 }
 @media (min-width: 761px) and (hover: hover) and (pointer: fine) {
-  .line:not(:hover):not(:focus-within) .reply {
+  .line:not(:hover):not(:focus-within) .message-actions button {
     opacity: 0;
   }
 }
 @media (max-width: 760px), (hover: none), (pointer: coarse) {
-  .line:not([data-selected]) .reply:not(:focus-visible) {
+  .line:not([data-selected]) .message-actions button:not(:focus-visible) {
     opacity: 0;
     pointer-events: none;
   }
-  .line .reply {
+  .message-actions button {
     transition: background 0.15s;
   }
 }
-.reply:hover {
+.message-actions button:hover {
   background: white;
+  color: var(--accent-ink);
+}
+.line .bubble.recalled {
+  background: #ebecf3;
+  box-shadow: none;
+  color: #636579;
+  font-size: 13px;
+  padding: 7px 12px;
+}
+.message-editor textarea {
+  resize: vertical;
+  min-height: 80px;
+  max-height: 45dvh;
+  margin-bottom: 12px;
+  font-size: 16px;
+}
+.message-editor .row {
+  justify-content: space-between;
 }
 .quote {
   display: flex;
@@ -807,6 +830,11 @@ button.quote:hover {
   overscroll-behavior: contain;
   height: 240px;
 }
+.emoji-recent {
+  height: 46px;
+  flex: none;
+  border-bottom: 1px solid var(--edge);
+}
 .emoji-grid button {
   font:
     24px/1 'Apple Color Emoji',
@@ -833,6 +861,24 @@ button.quote:hover {
   overflow: auto;
   white-space: nowrap;
   margin: 8px 0;
+}
+.sticker-tabs {
+  gap: 5px;
+  padding: 3px;
+}
+.sticker-tabs button {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 5px;
+}
+.sticker-tabs .active {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.sticker-tabs img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 .shade {
   position: fixed;

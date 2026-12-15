@@ -14,12 +14,25 @@ import {
   CheckCheck,
   Camera,
   Reply,
+  Pencil,
+  Clock3,
 } from 'lucide-react'
 import { useChat, Avatar, Icon, kindName } from './ui'
-import { api, keysFor, builtin, upload, message, preview, decode } from './client'
+import {
+  api,
+  keysFor,
+  builtin,
+  upload,
+  message,
+  preview,
+  decode,
+  modifyMessage,
+  stickerUrl,
+} from './client'
 import { Photo, StickerImage, AttachmentPreview } from './media'
 import EmojiPicker from './emoji'
 import { Quote, useQuotes } from './quote'
+import MessageEditor from './message-editor'
 function Stickers({ pick }) {
   const { lang, t, user, run } = useChat(),
     [packs, list] = useState([builtin]),
@@ -44,17 +57,24 @@ function Stickers({ pick }) {
         value={q}
         onChange={(e) => query(e.target.value)}
       />
-      <div className="row scroll">
+      <div className="row scroll sticker-tabs">
         {[{ id: 'recent', name: { [loc]: t('最近', 'Recent') } }, ...packs].map((p) => (
           <button
-            className={name === p.id ? 'active' : ''}
+            aria-label={p.name[loc]}
+            title={p.name[loc]}
+            aria-pressed={!q && name === p.id}
+            className={!q && name === p.id ? 'active' : ''}
             key={p.id}
             onClick={() => {
               select(p.id)
               query('')
             }}
           >
-            {p.name[loc]}
+            {p.stickers?.length ? (
+              <img src={stickerUrl(p.stickers[0].hash, true)} alt="" />
+            ) : (
+              <Clock3 size={19} />
+            )}
           </button>
         ))}
       </div>
@@ -86,6 +106,7 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
     [draft, write] = useState(saved?.text || ''),
     [replyTo, reply] = useState(saved?.replyTo >= r.firstSeq ? saved.replyTo : undefined),
     [selected, select] = useState(null),
+    [editing, manage] = useState(null),
     [img, attach] = useState(),
     [picker, toggle] = useState(false),
     [big, zoom] = useState(),
@@ -107,10 +128,26 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
     keyring = useRef({}),
     first = list[0]?.seq,
     last = list.at(-1)?.seq
-  const original = useQuotes(list, room, r.firstSeq, replyTo, keyring, ready)
+  const original = useQuotes(list, room, r.firstSeq, replyTo, keyring, ready, r.revision)
+  const seenRevision = useRef(r.revision)
   const [focus, highlight] = useState(jump)
   const [browsing, browse] = useState(!!jump)
   const latest = useRef(false)
+  const [now, tick] = useState(Date.now)
+  useEffect(() => {
+    // One timeout per conversation, scheduled for the next expiring action.
+    let next = editing?.modifyUntil > now ? editing.modifyUntil : Infinity
+    for (const m of list)
+      if (m.sender === user.id && m.modifyUntil > now) next = Math.min(next, m.modifyUntil)
+    if (!Number.isFinite(next)) return
+    const refresh = () => tick(Date.now())
+    const timer = setTimeout(refresh, Math.max(0, next - Date.now()))
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [list, editing, now, user.id])
   useEffect(() => {
     let live = true
     run(async () => {
@@ -162,7 +199,30 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
     return () => {
       live = false
     }
-  }, [last, ready, r.seq, epoch, r.epoch, version, browsing, focus])
+  }, [last, ready, r.seq, epoch, r.epoch, version, browsing, focus, r.revision])
+  // Edits keep the same sequence number. Catch up even if a socket notification was missed.
+  useEffect(() => {
+    if (!ready || epoch !== r.epoch || seenRevision.current >= r.revision) return
+    let live = true
+    run(async () => {
+      while (seenRevision.current < r.revision) {
+        const data = await api('history', { room, sinceRevision: seenRevision.current })
+        if (data.epoch !== epoch || !live) return
+        const batch = await Promise.all(data.list.map((m) => decode(m, keyring.current)))
+        if (!live) return
+        const updates = new Map(batch.map((m) => [m.seq, m]))
+        render((prev) => prev.map((m) => updates.get(m.seq) ?? m))
+        if (batch.some((m) => m.recalled && m.kind === 'image')) zoom(null)
+        seenRevision.current = batch.length < 50 ? r.revision : batch.at(-1).revision
+      }
+    })
+    return () => {
+      live = false
+    }
+  }, [ready, epoch, r.epoch, r.revision, version])
+  useLayoutEffect(() => {
+    pageRequest.current?.abort()
+  }, [r.revision])
   useEffect(() => {
     if (browsing && ready && last >= r.seq) browse(false)
   }, [browsing, ready, last, r.seq])
@@ -219,7 +279,7 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
       offset.current = 0
     } else if (sticky.current) el.scrollTop = el.scrollHeight
     scroll()
-  }, [first, last, replyTo])
+  }, [first, last, replyTo, list])
   useEffect(() => {
     if (
       !last ||
@@ -408,9 +468,15 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
                 {!mine && <Avatar name={m.display} />}
                 <div data-message={m.seq}>
                   {!mine && r.kind !== 'direct' && <small>{m.display}</small>}
-                  <div className={'bubble ' + (m.kind === 'sticker' ? 'sticker' : '')}>
+                  <div
+                    className={
+                      'bubble ' + (m.recalled ? 'recalled' : m.kind === 'sticker' ? 'sticker' : '')
+                    }
+                  >
                     {m.replyTo && <Quote original={original(m.replyTo)} locate={locate} />}
-                    {m.broken ? (
+                    {m.recalled ? (
+                      t('消息已撤回', 'Message recalled')
+                    ) : m.broken ? (
                       t('消息无法解密', 'Cannot decrypt')
                     ) : m.kind === 'sticker' ? (
                       <StickerImage
@@ -426,6 +492,7 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
                     )}
                   </div>
                   <time>
+                    {!!m.revision && !m.recalled && <span>{t('已编辑', 'Edited')}</span>}
                     {new Date(m.sent).toLocaleTimeString(lang, {
                       hour: '2-digit',
                       minute: '2-digit',
@@ -438,15 +505,24 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
                       ))}
                   </time>
                 </div>
-                {!m.broken && (
-                  <Icon
-                    className="reply"
-                    label={t('引用回复', 'Reply')}
-                    disabled={busy || !!pending}
-                    onClick={() => chooseReply(m.seq)}
-                  >
-                    <Reply />
-                  </Icon>
+                {!m.recalled && (
+                  <span className="message-actions">
+                    {!m.broken && (
+                      <Icon
+                        className="reply"
+                        label={t('引用回复', 'Reply')}
+                        disabled={busy || !!pending}
+                        onClick={() => chooseReply(m.seq)}
+                      >
+                        <Reply />
+                      </Icon>
+                    )}
+                    {mine && m.modifyUntil > now && (
+                      <Icon label={t('消息操作', 'Message actions')} onClick={() => manage(m)}>
+                        <Pencil />
+                      </Icon>
+                    )}
+                  </span>
                 )}
               </div>
             </React.Fragment>
@@ -606,6 +682,26 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
           </Icon>
         </div>
       </div>
+      {editing && (
+        <MessageEditor
+          message={editing}
+          expired={editing.modifyUntil <= now}
+          close={() => manage(null)}
+          save={async (action, text) => {
+            try {
+              await modifyMessage(
+                editing,
+                action,
+                text,
+                r.kind === 'public',
+                keyring.current[editing.epoch],
+              )
+            } finally {
+              await sync()
+            }
+          }}
+        />
+      )}
       {big && (
         <div className="shade lightbox" onClick={() => zoom(null)}>
           <img src={big} alt={t('大图', 'Full size')} />

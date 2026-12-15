@@ -81,7 +81,9 @@ export function Manage({ current, close, go, sync, inline, version }) {
     const member = d.members.find((m) => m.id === target)
     if (
       current.kind === 'private' &&
-      (action === 'join' || action === 'leave' || (action === 'remove' && member?.role !== 'invited'))
+      (action === 'join' ||
+        action === 'leave' ||
+        (action === 'remove' && member?.role !== 'invited'))
     ) {
       const next = d.members.filter((m) =>
         action === 'join'
@@ -211,6 +213,8 @@ export function SearchRooms({ current, rooms, close, global, go }) {
   const abort = useRef()
   useEffect(() => () => abort.current?.abort(), [])
   const requiresKey = global ? include : current.kind !== 'public'
+  const revisions = new Map(rooms.map((r) => [r.id, r.revision]))
+  const currentHits = hits.filter((m) => revisions.get(m.room) === m.roomRevision)
   async function scan(state) {
     const ctl = new AbortController()
     abort.current = ctl
@@ -233,7 +237,11 @@ export function SearchRooms({ current, rooms, close, global, go }) {
           ctl.signal,
         )
         const list = await Promise.all(
-          res.hits.map(async (m) => ({ ...(await decode(m, keys)), name: r.name })),
+          res.hits.map(async (m) => ({
+            ...(await decode(m, keys)),
+            name: r.name,
+            roomRevision: r.revision,
+          })),
         )
         results((prev) => prev.concat(list))
         count((n) => n + res.failed)
@@ -310,8 +318,15 @@ export function SearchRooms({ current, rooms, close, global, go }) {
           </label>
         )}
       </Form>
-      {busy && <button onClick={() => abort.current.abort()}>{t('取消搜索', 'Cancel search')}</button>}
-      {hits.map((m) => (
+      {busy && (
+        <button onClick={() => abort.current.abort()}>{t('取消搜索', 'Cancel search')}</button>
+      )}
+      {currentHits.length !== hits.length && (
+        <small>
+          {t('消息已更新，请重新搜索', 'Messages changed. Search again for updated results.')}
+        </small>
+      )}
+      {currentHits.map((m) => (
         <button className="result" key={m.id} onClick={() => go(m.room, m.seq)}>
           <small>
             {m.name} · {m.display}
@@ -326,7 +341,9 @@ export function SearchRooms({ current, rooms, close, global, go }) {
       )}
       {done && (
         <small>
-          {hits.length ? t('搜索完成', 'End of results') : t('未找到匹配消息', 'No matching messages')}
+          {hits.length
+            ? t('搜索完成', 'End of results')
+            : t('未找到匹配消息', 'No matching messages')}
         </small>
       )}
       {!!bad && (
