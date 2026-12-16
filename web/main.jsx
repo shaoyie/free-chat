@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useMemo, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { io } from 'socket.io-client'
 import {
@@ -25,7 +25,8 @@ import {
   Avatar,
   kindName,
 } from './ui'
-import { api, errors, builtin, stickerUrl } from './client'
+import { api, errors, builtin, stickerUrl, loadImage } from './client'
+import { ImageCache } from './image-cache'
 import { identity, unlock, protect } from './keys'
 import { NewRoom, Manage, SearchRooms } from './rooms'
 import Chat from './chat'
@@ -258,7 +259,7 @@ function Settings({ close }) {
   )
 }
 function Home() {
-  const { user, t, priv, setPriv, lang } = useChat()
+  const { user, t, priv, setPriv, lang, images } = useChat()
   const [rooms, setRooms] = useState([]),
     [selected, select] = useState(null),
     [modal, show] = useState(''),
@@ -269,6 +270,8 @@ function Home() {
   const drafts = useRef({}),
     timer = useRef()
   const current = rooms.find((x) => x.id === selected)
+  useLayoutEffect(() => () => images.sync([]), [images])
+  useLayoutEffect(() => images.sync(rooms), [images, rooms])
   useEffect(() => {
     if (selected && !current && ['manage', 'search'].includes(modal)) show('')
   }, [selected, current, modal])
@@ -324,7 +327,7 @@ function Home() {
     select(id)
     locate(seq ? { seq, ts: Date.now() } : null)
     close()
-    sync()
+    if (!id || !rooms.some((r) => r.id === id && r.role !== 'invited')) sync()
   }
   const unlockForm = (
     <Form
@@ -477,6 +480,7 @@ function App() {
     ),
     [key, backup] = useState(''),
     [error, report] = useState('')
+  const images = useMemo(() => new ImageCache(loadImage), [user?.id, priv])
   const t = (zh, en) => (lang === 'zh' ? zh : en)
   function fail(e) {
     report(t(...(errors[e.message] || errors.network)))
@@ -521,7 +525,7 @@ function App() {
     }
   }, [error])
   return (
-    <Context.Provider value={{ user, lang, t, priv, setPriv, fail, run, change, saveKey, init }}>
+    <Context.Provider value={{ user, lang, t, priv, setPriv, fail, run, change, saveKey, init, images }}>
       {user ? <Home key={user.id} /> : user === null ? <Account /> : <Logo />}
       {key && (
         <Modal title={t('保存恢复密钥', 'Save recovery key')}>

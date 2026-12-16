@@ -8,13 +8,21 @@ const password = crypto.randomUUID(),
 const mark = Date.now().toString(36)
 function client() {
   let cookie = ''
-  return async (name, b = {}, expected = 200) => {
+  return async (name, b = {}, expected = 200, binary = false) => {
+    const headers = { origin: base, 'content-type': 'application/json', 'x-free-chat': '1', cookie }
+    if (binary) headers.accept = 'application/octet-stream'
     const res = await fetch(base + '/api/' + name, {
       method: 'POST',
-      headers: { origin: base, 'content-type': 'application/json', 'x-free-chat': '1', cookie },
+      headers,
       body: JSON.stringify(b),
     })
     if (res.headers.has('set-cookie')) cookie = res.headers.get('set-cookie').split(';')[0]
+    if (binary && res.ok) {
+      assert.equal(res.status, expected)
+      assert.equal(res.headers.get('content-type'), headers.accept)
+      assert.equal(res.headers.get('cache-control'), 'no-store')
+      return b64(await res.arrayBuffer())
+    }
     const data = await res.json()
     assert.equal(res.status, expected, name + ' ' + res.status + ' ' + (data.error || ''))
     return data
@@ -60,6 +68,7 @@ await b.call('history', { room }, 403)
 await b.call('history', { room, seqs: [1] }, 403)
 await change(b, 'join', null, { epoch: 1, ...(await distribute(room, 2, [a, b])) })
 await b.call('attachment', { id: old.id }, 403)
+await b.call('attachment', { id: old.id, full: true }, 403, true)
 await a.call('send', await make(a, k1, 1, 'stale'), 409)
 const k = await key(b, 2)
 assert.deepEqual(k, await key(a, 2))
@@ -72,6 +81,8 @@ const targeted = await b.call('history', { room, seqs: [old.seq, s1.seq] })
 assert.deepEqual(targeted.list.map((m) => m.id), [messageId])
 await b.call('history', { room, seqs: Array(51).fill(1) }, 400)
 assert.deepEqual((await b.call('attachment', { id: messageId })).data, first.media.thumb)
+assert.equal(await b.call('attachment', { id: messageId }, 200, true), first.media.thumb)
+assert.equal(await b.call('attachment', { id: messageId, full: true }, 200, true), first.media.full)
 const start = performance.now()
 for (let i = 0; i < 21; i++)
   await Promise.all(
@@ -140,6 +151,7 @@ assert.equal(afterRecall.length, 1)
 assert(afterRecall[0].recalled)
 assert.equal(afterRecall[0].body, null)
 await b.call('attachment', { id: messageId, full: true }, 403)
+await b.call('attachment', { id: messageId, full: true }, 403, true)
 assert.equal((await a.call('search', { ...oldPage, word: 'corrected' })).hits.length, 0)
 const updatedRoom = (await a.call('rooms')).rooms.find((r) => r.id === room)
 assert.equal(updatedRoom.revision, recalled.revision)

@@ -159,7 +159,7 @@ export async function history(uid, b) {
   }
   return { list, latest: r.seq, epoch: r.epoch, first: r.firstSeq }
 }
-export async function attachment(uid, b) {
+export async function attachment(uid, b, req) {
   const [row] = await sql(
     'SELECT f.' +
       (b.full ? 'fullImage' : 'thumb') +
@@ -167,6 +167,8 @@ export async function attachment(uid, b) {
     [uid, pos.parse(b.id), 'invited'],
   )
   check(row)
+  // Fastify sends Buffers as application/octet-stream. Keep JSON for older clients.
+  if (req?.headers.accept === 'application/octet-stream') return row.data
   return { data: row.data.toString('base64') }
 }
 export async function read(uid, b) {

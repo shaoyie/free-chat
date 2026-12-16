@@ -1,4 +1,5 @@
 import { aad, open, openBytes, seal, sealBytes, un64, b64, bytes } from '../shared.js'
+import { openPhoto } from './photo.js'
 import { unwrap } from './keys.js'
 import cats from '../examples/cats/pack.json'
 const local = import.meta.glob('../examples/cats/*.webp', { eager: true, import: 'default' })
@@ -13,12 +14,16 @@ export function stickerUrl(id, still = false) {
     : local['../examples/cats/' + id + '.webp']
 }
 export async function api(name, body = {}, signal) {
+  const headers = { 'content-type': 'application/json', 'x-free-chat': '1' }
+  if (name === 'attachment') headers.accept = 'application/octet-stream'
   const response = await fetch('/api/' + name, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-free-chat': '1' },
+    headers,
     body: JSON.stringify(body),
     signal,
   })
+  if (response.ok && name === 'attachment' && response.headers.get('content-type') === headers.accept)
+    return response.arrayBuffer()
   const data = await response.json()
   if (!response.ok) {
     if (response.status === 401) window.dispatchEvent(new Event('expired'))
@@ -142,20 +147,53 @@ export async function message(user, r, key, text, image, sticker, replyTo) {
   m.body = r.kind === 'public' ? value : await seal(key, value, aad(m))
   return m
 }
-export async function loadImage(m, full) {
-  const { data } = await api('attachment', { id: m.id, full })
-  if (full && m.value.gif) {
-    const raw = await openBytes(un64(m.value.fileKey), data, aad(m) + '/gif')
-    if (!/^GIF8[79]a$/.test(new TextDecoder().decode(raw.slice(0, 6)))) throw Error('imageError')
-    return 'data:image/gif;base64,' + b64(raw)
+// Start the worker alongside the download. Keep large JSON and base64 conversions off the UI thread.
+async function fullPhoto(m, signal) {
+  let worker
+  const { fileKey: key } = m.value
+  const context = aad(m)
+  let abort
+  try {
+    const ready = new Promise((resolve, reject) => {
+      abort = () => reject(signal.reason)
+      signal.addEventListener('abort', abort, { once: true })
+      try {
+        worker = new Worker(new URL('./photo-worker.js', import.meta.url), { type: 'module' })
+        worker.onmessage = () => resolve(true)
+        worker.onerror = () => resolve(false)
+      } catch {
+        resolve(false)
+      }
+    })
+    const [response, available] = await Promise.all([
+      api('attachment', { id: m.id, full: true }, signal),
+      ready,
+    ])
+    signal.removeEventListener('abort', abort)
+    signal.throwIfAborted()
+    const data = response.data ?? response
+    if (!available) return openPhoto(data, key, context, true)
+    return await new Promise((resolve, reject) => {
+      abort = () => reject(signal.reason)
+      signal.addEventListener('abort', abort, { once: true })
+      worker.onmessage = (event) => event.data ? resolve(event.data) : reject(Error('imageError'))
+      worker.onerror = () => reject(Error('imageError'))
+      worker.postMessage({ data, key, context }, data instanceof ArrayBuffer ? [data] : [])
+    })
+  } finally {
+    signal.removeEventListener('abort', abort)
+    worker?.terminate()
   }
-  const result = await open(
-    un64(full ? m.value.fileKey : m.value.thumbKey),
-    data,
-    aad(m) + (full ? '/full' : '/thumb'),
-  )
-  if (!/^data:image\/(webp|png|jpeg);base64,/.test(result)) throw Error('imageError')
-  return result
+}
+export async function loadImage(m, full, signal) {
+  if (full && !m.value.gif) return fullPhoto(m, signal)
+  const response = await api('attachment', { id: m.id, full }, signal)
+  const data = response.data ?? response
+  signal.throwIfAborted()
+  if (!full) return openPhoto(data, m.value.thumbKey, aad(m), false)
+  const raw = await openBytes(un64(m.value.fileKey), data, aad(m) + '/gif')
+  if (!/^GIF8[79]a$/.test(new TextDecoder().decode(raw.slice(0, 6)))) throw Error('imageError')
+  return new Blob([raw], { type: 'image/gif' })
 }
 export const errors = {
   credentials: ['用户名或登录密码有误', 'Check your username and password'],

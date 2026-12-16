@@ -2,7 +2,8 @@
 export const bytes = (n) => crypto.getRandomValues(new Uint8Array(n))
 export const encode = (text) => new TextEncoder().encode(text)
 export function b64(data) {
-  const a = new Uint8Array(data)
+  const a = data instanceof Uint8Array ? data : new Uint8Array(data)
+  if (a.toBase64) return a.toBase64()
   let s = ''
   for (let i = 0; i < a.length; i += 32768) s += String.fromCharCode(...a.subarray(i, i + 32768))
   return btoa(s)
@@ -31,7 +32,7 @@ export async function open(key, box, context) {
   return JSON.parse(new TextDecoder().decode(data))
 }
 export async function openBytes(key, box, context) {
-  const raw = un64(box)
+  const raw = typeof box === 'string' ? un64(box) : new Uint8Array(box)
   const k = await crypto.subtle.importKey('raw', key, 'AES-GCM', false, ['decrypt'])
   return crypto.subtle.decrypt(
     { name: 'AES-GCM', iv: raw.subarray(0, 12), additionalData: encode(context) },

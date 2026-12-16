@@ -77,7 +77,7 @@ export async function receiveMotion(page) {
   const gif = page.locator('.photo img[alt=GIF]')
   await checkFrames(gif)
   await gif.tap()
-  await checkFrames(page.locator('.lightbox img'))
+  await checkFrames(page.locator('.lightbox img:not(.preview)'))
   await page.locator('.lightbox').tap()
   await page.locator('textarea').tap()
   await checkFrames(page.locator('.sticker img[alt*="Motion"]'))

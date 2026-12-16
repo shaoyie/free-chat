@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ImageOff } from 'lucide-react'
-import { loadImage, stickerUrl } from './client'
+import { ImageOff, X } from 'lucide-react'
+import { stickerUrl } from './client'
+import { retain, release } from './image-cache'
 import { useChat } from './ui'
 
 function usePlayback(enabled) {
@@ -37,42 +38,58 @@ export function StickerImage({ hash, animated, alt, pick }) {
   )
 }
 
-// Share decryption with quotes only while the decoded message is still in memory.
-const thumbnails = new WeakMap()
-function imageThumbnail(m) {
-  if (!thumbnails.has(m)) {
-    const thumb = loadImage(m, false).catch(() => {
-      thumbnails.delete(m)
-      return 'error'
-    })
-    thumbnails.set(m, thumb)
-  }
-  return thumbnails.get(m)
-}
-
-function useThumbnail(m, ref) {
+function useThumbnail(m, ref, preview) {
+  const { images } = useChat()
   const [src, set] = useState('')
   useEffect(() => {
-    if (m.kind !== 'image') return
+    if (m.kind !== 'image' || preview) return
     let live = true
+    let unsubscribe
     const observer = new IntersectionObserver(
       (items) => {
-        if (items.some((x) => x.isIntersecting)) {
+        if (!live) return
+        unsubscribe?.()
+        if (!items.at(-1).isIntersecting) return
+        unsubscribe = images.subscribe(m, false, (value) => {
           observer.disconnect()
-          imageThumbnail(m).then((url) => {
-            if (live) set(url)
-          })
-        }
+          set(value)
+        })
       },
       { rootMargin: '200px' },
     )
     observer.observe(ref.current)
     return () => {
       live = false
+      unsubscribe?.()
       observer.disconnect()
     }
-  }, [m, ref])
-  return m.kind === 'sticker' ? stickerUrl(m.value.sticker, true) || 'error' : src
+  }, [m, ref, images, preview])
+  return m.kind === 'sticker' ? stickerUrl(m.value.sticker, true) || 'error' : preview || src
+}
+
+function useFull(m, enabled, urgent = false) {
+  const { images } = useChat()
+  const [src, set] = useState('')
+  useEffect(() => {
+    set('')
+    if (!enabled) return
+    let blob
+    const unsubscribe = images.subscribe(
+      m,
+      true,
+      (value) => {
+        if (value === 'error') return set('error')
+        blob = value
+        set(retain(blob))
+      },
+      urgent,
+    )
+    return () => {
+      unsubscribe?.()
+      if (blob) release(blob)
+    }
+  }, [m, enabled, urgent, images])
+  return enabled && src
 }
 
 export function QuoteThumbnail({ m }) {
@@ -81,7 +98,11 @@ export function QuoteThumbnail({ m }) {
   const src = useThumbnail(m, ref)
   const [failed, setFailed] = useState(false)
   const sticker = m.kind === 'sticker'
-  const alt = sticker ? m.value.text || t('贴纸', 'Sticker') : m.value.gif ? 'GIF' : t('图片', 'Photo')
+  const alt = sticker
+    ? m.value.text || t('贴纸', 'Sticker')
+    : m.value.gif
+      ? 'GIF'
+      : t('图片', 'Photo')
   return (
     <span className="quote-thumb" ref={ref}>
       {failed || src === 'error' ? (
@@ -100,45 +121,15 @@ export function QuoteThumbnail({ m }) {
 }
 
 export function Photo({ m, zoom }) {
-  const { run, t } = useChat()
+  const { t } = useChat()
   const { ref, playing } = usePlayback(!!m.value.gif)
   const src = useThumbnail(m, ref)
-  const [animation, show] = useState(null)
-  const request = useRef(null)
-  function full() {
-    if (!request.current) {
-      request.current = loadImage(m, true).finally(() => {
-        request.current = null
-      })
-    }
-    return request.current
-  }
-  useEffect(() => {
-    if (!playing) {
-      show(null)
-      return
-    }
-    let live = true
-    full()
-      .then((url) => {
-        if (live) show(url)
-      })
-      .catch(() => {
-        if (live) show(null) // Keep the preview available if the full GIF fails to load.
-      })
-    return () => {
-      live = false
-    }
-  }, [playing])
-  const current = (playing && animation) || src
+  const animation = useFull(m, playing)
+  const current = animation && animation !== 'error' ? animation : src
   return (
-    <button
-      className="photo"
-      ref={ref}
-      onClick={() => run(async () => zoom(animation || (await full())))}
-    >
+    <button className="photo" ref={ref} onClick={() => zoom({ m, preview: src })}>
       {current && current !== 'error' ? (
-        <img src={current} alt={m.value.gif ? 'GIF' : t('图片', 'Photo')} />
+        <img decoding="async" src={current} alt={m.value.gif ? 'GIF' : t('图片', 'Photo')} />
       ) : current ? (
         t('无法加载', 'Unavailable')
       ) : (
@@ -146,6 +137,46 @@ export function Photo({ m, zoom }) {
       )}
       {m.value.gif && !playing && <span className="gif-badge">GIF</span>}
     </button>
+  )
+}
+
+export function Lightbox({ image: { m, preview }, close }) {
+  const { t } = useChat()
+  const ref = useRef(null)
+  const thumb = useThumbnail(m, ref, preview)
+  const src = useFull(m, true, true)
+  const [loaded, setLoaded] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const error = failed || src === 'error'
+  return (
+    <div className="shade lightbox" ref={ref} onClick={close}>
+      {!loaded && thumb && thumb !== 'error' && (
+        <img className="preview" src={thumb} alt={t('预览', 'Preview')} />
+      )}
+      {src && !error && (
+        <img
+          src={src}
+          decoding="async"
+          hidden={!loaded}
+          alt={t('大图', 'Full size')}
+          onLoad={(event) => {
+            event.currentTarget.decode().then(
+              () => setLoaded(true),
+              () => setFailed(true),
+            )
+          }}
+          onError={() => setFailed(true)}
+        />
+      )}
+      {!loaded && (
+        <span role="status">
+          {error
+            ? t('无法加载大图', 'Full image unavailable')
+            : t('正在加载大图…', 'Loading full image…')}
+        </span>
+      )}
+      <X />
+    </div>
   )
 }
 

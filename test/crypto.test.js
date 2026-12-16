@@ -1,7 +1,23 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { identity, unlock, protect, unwrap, distribute } from '../web/keys.js'
-import { bytes, seal, open, sealBytes, openBytes } from '../shared.js'
+import { bytes, seal, open, sealBytes, openBytes, b64, un64 } from '../shared.js'
+import { openPhoto } from '../web/photo.js'
+
+test('existing photo format works with binary and JSON responses, retaining type and authentication checks', async () => {
+  const key = bytes(32)
+  const pixels = bytes(4096)
+  const url = 'data:image/webp;base64,' + b64(pixels)
+  const box = await seal(key, url, 'message/full')
+  for (const data of [box, un64(box).buffer]) {
+    const blob = await openPhoto(data, b64(key), 'message', true)
+    assert.equal(blob.type, 'image/webp')
+    assert.deepEqual(new Uint8Array(await blob.arrayBuffer()), pixels)
+    await assert.rejects(openPhoto(data, b64(key), 'message', false))
+  }
+  const wrongType = await seal(key, 'data:text/plain;base64,AAAA', 'message/full')
+  await assert.rejects(openPhoto(wrongType, b64(key), 'message', true))
+})
 
 test('binary attachments round-trip without text conversion and bind their purpose', async () => {
   const key = bytes(32)

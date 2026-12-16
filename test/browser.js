@@ -158,6 +158,46 @@ async function checkThumbnail(quote) {
   assert.doesNotMatch(await quote.textContent(), /\[(图片|贴纸|Sticker|Photo|GIF)\]/)
   return image.getAttribute('src')
 }
+async function checkPhotoLoading(p) {
+  const photo = p.locator('.photo').first()
+  const thumb = await photo.locator('img').getAttribute('src')
+  const path = '**/api/attachment'
+  const { promise, resolve } = Promise.withResolvers()
+  const requests = []
+  await p.route(path, async (route) => {
+    const data = route.request().postDataJSON()
+    requests.push(data)
+    if (data.full) await promise
+    await route.continue()
+  })
+  try {
+    await photo.tap()
+    // The preview must already be usable with the entire full-size response withheld.
+    await wait(p, '.lightbox [role=status]')
+    assert.equal(await p.locator('.lightbox .preview').getAttribute('src'), thumb)
+    resolve()
+    const large = p.locator('.lightbox img[src^="blob:"]')
+    await large.evaluate((img) => img.decode())
+    await large.tap()
+    const { id } = requests.find((r) => r.full)
+    await button(p, 'Back')
+    await p.locator('button.room').first().tap()
+    await photo.tap()
+    await large.evaluate((img) => img.decode())
+    await large.tap()
+    assert.deepEqual(requests.filter((r) => r.id === id), [{ id, full: true }])
+    await button(p, 'Back')
+    await button(p, 'Lock')
+    await p.locator('button.room').first().tap()
+    await fill(p, 'pass', phrase)
+    await button(p, 'Unlock')
+    await photo.locator('img').evaluate((img) => img.decode())
+    assert(requests.some((r) => r.id === id && !r.full))
+  } finally {
+    resolve()
+    await p.unroute(path)
+  }
+}
 async function checkOlderReply(p, name) {
   // Seed a full page between the quoted original and its reply, then reopen the room.
   await p.evaluate(async (name) => {
@@ -316,9 +356,7 @@ try {
   const photoLine = b.locator('.line:has(.photo)').first()
   await photoLine.locator('time').tap()
   await checkMobileArrows(b, photoLine)
-  await b.locator('.photo').first().click()
-  await wait(b, '.lightbox img')
-  await b.locator('.lightbox').click()
+  await checkPhotoLoading(b)
   await checkMobileArrows(b)
   if (process.env.MOTION) await receiveMotion(b)
   await checkComposer(b, true)

@@ -950,10 +950,25 @@ button.quote:hover {
 }
 .lightbox {
   background: #12121bed;
+  backdrop-filter: none;
 }
 .lightbox img {
   max-width: 96vw;
   max-height: 94dvh;
+}
+.lightbox .preview {
+  width: 96vw;
+  height: 94dvh;
+  object-fit: contain;
+}
+.lightbox [role='status'] {
+  position: absolute;
+  bottom: max(5dvh, env(safe-area-inset-bottom));
+  border-radius: 16px;
+  padding: 6px 14px;
+  color: white;
+  background: #12121bca;
+  font-size: 14px;
 }
 .lightbox svg {
   position: absolute;

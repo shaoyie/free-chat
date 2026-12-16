@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useEffectEvent, useRef, useLayoutEffect } from 'react'
+import React, { useState, useEffect, useEffectEvent, useRef, useMemo, useLayoutEffect } from 'react'
 import {
   ArrowLeft,
   Search,
@@ -29,7 +29,7 @@ import {
   modifyMessage,
   stickerUrl,
 } from './client'
-import { Photo, StickerImage, AttachmentPreview } from './media'
+import { Photo, Lightbox, StickerImage, AttachmentPreview } from './media'
 import EmojiPicker from './emoji'
 import { Quote, useQuotes } from './quote'
 import MessageEditor from './message-editor'
@@ -148,25 +148,37 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
       document.removeEventListener('visibilitychange', refresh)
     }
   }, [list, editing, now, user.id])
+  // Reads in the previous room can trigger a sync during navigation. Finish the first
+  // page before catching up, unless membership or the key epoch changes.
+  const [opening, setOpening] = useState({ version, seq: r.seq })
+  const refresh = opening?.version ?? version
+  const sequence = opening?.seq ?? r.seq
+  function loadFailed(error) {
+    setOpening(null)
+    fail(error)
+  }
+  // Start both requests in the same render cycle. Only private message decryption needs the keys.
+  const roomInfo = useRef()
   useEffect(() => {
-    let live = true
-    run(async () => {
-      const data = await api('detail', { room })
+    const controller = new AbortController()
+    async function load() {
+      const data = await api('detail', { room }, controller.signal)
       const ring =
         r.kind === 'public'
           ? {}
           : d?.room.epoch === data.room.epoch
             ? keyring.current
             : await keysFor(data, user, priv)
-      if (live) {
-        keyring.current = ring
-        details(data)
-      }
-    })
-    return () => {
-      live = false
+      if (controller.signal.aborted) return
+      keyring.current = ring
+      details(data)
+      return data.room.epoch
     }
-  }, [room, r.epoch, r.seq, version])
+    roomInfo.current = load().catch((error) => {
+      if (!controller.signal.aborted) loadFailed(error)
+    })
+    return () => controller.abort()
+  }, [room, r.epoch, sequence, refresh])
   const epoch = d?.room.epoch
   function append(batch) {
     render((prev) =>
@@ -176,10 +188,10 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
     )
   }
   useEffect(() => {
-    if (!epoch || epoch !== r.epoch || (ready && (browsing || (last ?? r.firstSeq - 1) >= r.seq)))
-      return
-    let live = true
-    run(async () => {
+    if (ready && (browsing || (last ?? r.firstSeq - 1) >= r.seq)) return
+    const controller = new AbortController()
+    const { signal } = controller
+    async function load() {
       const args = last
         ? { after: last }
         : focus
@@ -187,19 +199,28 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
           : !latest.current && r.seq - r.readSeq > 50
             ? { after: r.readSeq }
             : {}
-      const data = await api('history', { room, ...args })
-      if (!live || data.epoch !== r.epoch) return
+      const [data, keyEpoch] = await Promise.all([
+        api('history', { room, ...args }, signal),
+        r.kind === 'public' || epoch === r.epoch ? r.epoch : roomInfo.current,
+      ])
+      if (signal.aborted || keyEpoch == null) return
+      if (data.epoch !== r.epoch || data.first !== r.firstSeq || keyEpoch !== data.epoch) {
+        setOpening(null)
+        return sync()
+      }
       const adjusted = data.list.filter((m) => m.seq >= r.firstSeq)
       const batch = await Promise.all(adjusted.map((m) => decode(m, keyring.current)))
-      if (live) {
+      if (!signal.aborted) {
         append(batch)
         loaded(true)
+        setOpening(null)
       }
-    })
-    return () => {
-      live = false
     }
-  }, [last, ready, r.seq, epoch, r.epoch, version, browsing, focus, r.revision])
+    load().catch((error) => {
+      if (!signal.aborted) loadFailed(error)
+    })
+    return () => controller.abort()
+  }, [last, ready, sequence, r.epoch, refresh, browsing, focus, r.revision])
   // Edits keep the same sequence number. Catch up even if a socket notification was missed.
   useEffect(() => {
     if (!ready || epoch !== r.epoch || seenRevision.current >= r.revision) return
@@ -221,7 +242,7 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
     }
   }, [ready, epoch, r.epoch, r.revision, version])
   useLayoutEffect(() => {
-    pageRequest.current?.abort()
+    return () => pageRequest.current?.abort()
   }, [r.revision])
   useEffect(() => {
     if (browsing && ready && last >= r.seq) browse(false)
@@ -403,8 +424,15 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
     file(e.target.files[0])
     e.target.value = ''
   }
-  const dt = (v) =>
-    new Date(v).toLocaleDateString(lang, { month: 'short', day: 'numeric', year: 'numeric' })
+  const date = useMemo(
+    () => new Intl.DateTimeFormat(lang, { month: 'short', day: 'numeric', year: 'numeric' }),
+    [lang],
+  )
+  const time = useMemo(
+    () => new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit' }),
+    [lang],
+  )
+  const dt = (v) => date.format(new Date(v))
   const other = d?.members.find((p) => p.id !== user.id)
   return (
     <main
@@ -493,10 +521,7 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
                   </div>
                   <time>
                     {!!m.revision && !m.recalled && <span>{t('已编辑', 'Edited')}</span>}
-                    {new Date(m.sent).toLocaleTimeString(lang, {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}{' '}
+                    {time.format(new Date(m.sent))}{' '}
                     {mine &&
                       (r.kind === 'direct' && other?.readSeq >= m.seq ? (
                         <CheckCheck size={15} />
@@ -702,12 +727,7 @@ export default function Chat({ current: r, show, go, drafts, jump, version, sync
           }}
         />
       )}
-      {big && (
-        <div className="shade lightbox" onClick={() => zoom(null)}>
-          <img src={big} alt={t('大图', 'Full size')} />
-          <X />
-        </div>
-      )}
+      {big && <Lightbox image={big} close={() => zoom(null)} />}
     </main>
   )
 }
